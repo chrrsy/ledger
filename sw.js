@@ -2,7 +2,7 @@
 // Each launch serves the cached copy immediately and refreshes the cache in the background.
 // Updates always fetch from the server (cache: 'reload' / 'no-cache'): GitHub Pages lets browsers
 // reuse files for 10 minutes, and a new version must never be filled with old files.
-const CACHE = 'habit-ledger-v36';
+const CACHE = 'habit-ledger-v37';
 const FILES = [
   './',
   './index.html',
@@ -14,6 +14,8 @@ const FILES = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
+  // The app's symbols as Twemoji images (CC-BY 4.0), so they look the same on every device
+  ...['2705', '2611', '274c', '2716', '2747', '2796', '2753', '1f4a1', '1faa6', '1fabd'].map((cp) => `./emoji/${cp}.svg`),
 ];
 
 self.addEventListener('install', (event) => {

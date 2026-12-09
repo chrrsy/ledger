@@ -281,3 +281,7 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 #app.drawer-moving { transition: padding-bottom 300ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 .theories { margin-top: -6px; } /* cancel the bar's row gap while closed */
 .bar.is-open .theories { margin-top: 6px; }
+
+/* The app's symbols, drawn as Twemoji images so every device shows the same ones */
+img.emoji { width: 1.15em; height: 1.15em; vertical-align: -0.2em; display: inline-block; pointer-events: none; -webkit-user-drag: none; }
+.grid td.cell img.emoji { vertical-align: middle; }

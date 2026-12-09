@@ -58,3 +58,7 @@ Every type also has 💡 new (put in automatically when you add one), 🪦 dead 
 
 - **Dead:** after 🪦, the next entry must be 🪽. Until then the squares are faint grey, and a click toggles 🪽. A dead philosophy moves to the far right.
 - **Older philosophies** without a type count as rules.
+
+## Credits
+
+The symbols are [Twemoji](https://github.com/jdecked/twemoji) graphics, © Twitter, Inc. and other contributors, licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/).

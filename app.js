@@ -184,6 +184,36 @@ function h(tag, props, ...children) {
   return el;
 }
 
+// --- emoji --------------------------------------------------------------------
+// The app's own symbols are drawn as Twemoji images (emoji/*.svg, CC-BY 4.0), so they look the
+// same on every device. Any other emoji (in notes, say) stays in the device's own style.
+
+const EMOJI_FILES = {
+  '✅': '2705', '☑': '2611', '❌': '274c', '✖': '2716', '❇': '2747', '➖': '2796',
+  '❓': '2753', '💡': '1f4a1', '🪦': '1faa6', '🪽': '1fabd',
+};
+const EMOJI_RE = new RegExp(`(${Object.keys(EMOJI_FILES).join('|')})\\uFE0F?`, 'gu');
+
+/** One symbol as an image (the symbol itself is the alt text, so copying and screen readers still work). */
+function emojiImg(sym) {
+  const file = EMOJI_FILES[String(sym).replace(/️/g, '')];
+  return file ? h('img', { class: 'emoji', src: `emoji/${file}.svg`, alt: sym, draggable: 'false' }) : String(sym);
+}
+
+/** Text with the app's symbols swapped for images. */
+function emojify(text) {
+  const s = String(text == null ? '' : text);
+  const out = [];
+  let last = 0;
+  for (const m of s.matchAll(EMOJI_RE)) {
+    if (m.index > last) out.push(s.slice(last, m.index));
+    out.push(emojiImg(m[0]));
+    last = m.index + m[0].length;
+  }
+  if (last < s.length) out.push(s.slice(last));
+  return out;
+}
+
 // --- one menu/popover at a time ---------------------------------------------
 
 let floating = null;
@@ -235,7 +265,7 @@ function openMenu(anchor, items) {
   const menu = h('div', { class: 'menu', role: 'menu' });
   for (const it of items) {
     if (it === 'sep') { menu.append(h('hr')); continue; }
-    menu.append(h('button', { role: 'menuitem', class: it.checked ? 'is-checked' : '', onClick: () => { closeFloating(); it.onClick(); } }, it.label));
+    menu.append(h('button', { role: 'menuitem', class: it.checked ? 'is-checked' : '', onClick: () => { closeFloating(); it.onClick(); } }, emojify(it.label)));
   }
   menu.addEventListener('keydown', (e) => {
     const btns = [...menu.querySelectorAll('button')];
@@ -313,7 +343,7 @@ let toastTimer;
 function toast(msg) {
   let t = document.querySelector('.toast');
   if (!t) document.body.append((t = h('div', { class: 'toast', role: 'status' })));
-  t.textContent = msg;
+  t.replaceChildren(...emojify(msg));
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
@@ -992,7 +1022,7 @@ function render() {
         tabindex: '0',
         'aria-label': `${col.name}, ${prettyDate(date)}, ${lbl || v || 'empty'}`,
         title: v ? (lbl ? `${v} ${lbl.toLowerCase()}` : v) : '',
-      }, symbol);
+      }, symbol ? emojiImg(symbol) : '');
       td.addEventListener('click', () => {
         if (td.dataset.longPressed) { delete td.dataset.longPressed; return; }
         onCellClick(td, date, col);
