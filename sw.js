@@ -2,7 +2,7 @@
 // Each launch serves the cached copy immediately and refreshes the cache in the background.
 // Updates always fetch from the server (cache: 'reload' / 'no-cache'): GitHub Pages lets browsers
 // reuse files for 10 minutes, and a new version must never be filled with old files.
-const CACHE = 'habit-ledger-v20';
+const CACHE = 'habit-ledger-v21';
 const FILES = [
   './',
   './index.html',
