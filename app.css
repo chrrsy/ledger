@@ -151,8 +151,8 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .font-group { display: grid; gap: 6px; align-content: start; }
 .font-title { font-weight: bold; }
 @media (max-width: 520px) { .fonts { grid-template-columns: 1fr; } }
-/* The title "ledger": heading font, 1pt larger than the headings */
-h1 { font-family: var(--heading-font, inherit); font-size: calc(var(--heading-size, 14px) + 1pt); }
+/* The title "ledger": heading font, 1px larger than the headings */
+h1 { font-family: var(--heading-font, inherit); font-size: calc(var(--heading-size, 14px) + 1px); }
 .font-file { margin-top: 10px; }
 
 /* Feel like an app, not a web page */
