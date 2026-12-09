@@ -756,6 +756,10 @@ function setDrawer(open) {
   if (open) ui.panelH = Math.max(120, Math.round((wrap ? wrap.clientHeight : innerHeight * 0.6) / 3));
   document.documentElement.style.setProperty('--panel-h', `${ui.panelH}px`);
   ui.theoriesOpen = open;
+  const app = document.getElementById("app");
+  app.classList.add("drawer-moving");
+  clearTimeout(setDrawer.t);
+  setDrawer.t = setTimeout(() => app.classList.remove("drawer-moving"), DRAWER_MS + 100);
   bar.classList.toggle('is-open', open);
   bar.querySelector('.handle').setAttribute('aria-expanded', String(open));
   bar.querySelector('.theories').setAttribute('aria-hidden', String(!open));
