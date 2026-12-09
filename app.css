@@ -69,7 +69,7 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .k-yes { background: var(--yes); }
 .k-no { background: var(--no); }
 .k-skip { background: var(--skip); }
-.k-ok { background: var(--skip); box-shadow: inset 0 0 0 3px var(--yes); }
+.k-ok { background: none; box-shadow: inset 0 0 0 3px var(--yes); } /* ☑️: just a green outline */
 .k-idea { background: var(--idea); }
 .k-dead { background: var(--dead); }
 .k-other { background: var(--other); }
@@ -243,8 +243,8 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 .type-choice + .type-choice { border-left: none; }
 .type-choice.t-rule { background: var(--rule); }
 .type-choice.t-practice { background: var(--practice); }
-/* Selected: a dark ring with a white ring inside it, so the type's color still shows */
-.type-choice[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--fg), inset 0 0 0 4px var(--bg); }
+/* Selected: a ring in the text color (black in light mode, white in dark mode) */
+.type-choice[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--fg); }
 @media (hover: none) { .type-choice { min-height: 44px; } }
 /* After 🪦 until 🪽: empty squares are faintly grey */
 :root { --dead-zone: #f1f1f1; }

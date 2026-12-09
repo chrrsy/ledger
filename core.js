@@ -149,7 +149,7 @@ const KINDS = {
   yes: ['✅', '❇', '👍', '🟢', '✓'], // followed / used / resonates
 
   no: ['❌', '✗', '👎', '🔴', '⛔', '✘'], // violated / passed up a chance
-  ok: ['☑', '✔'], // followed with a neutral result: grey with a green inner border
+  ok: ['☑', '✔'], // followed with a neutral result: a green outline only
   skip: ['✖', '➖', '⏭', '⚪', '⏸', '-'], // no opportunity / stable
   doubt: ['❓'],
   idea: ['💡', '✨'],
@@ -251,7 +251,7 @@ export function nicknameFrom(text) {
     if (out && (next.length > 24 || next.split(' ').length > 4)) break;
     out = next;
   }
-  return out.length > 28 ? out.slice(0, 27) + '…' : out;
+  return out.length > 28 ? out.slice(0, 25) + '...' : out;
 }
 
 export function fullText(col) {

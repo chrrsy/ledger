@@ -70,7 +70,7 @@ const FONTS = [
   ['palatino', 'palatino', '"Palatino Linotype", Palatino, "Book Antiqua", serif'],
   ['hand', 'handwritten', '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive'],
   ['file', 'font file', '"ledger file font", ui-monospace, monospace'],
-  ['custom', 'custom…', null],
+  ['custom', 'custom...', null],
 ];
 
 // A font file you loaded yourself (e.g. SimSun.ttf). It stays on this device only, in IndexedDB.
@@ -399,7 +399,7 @@ function setValue(date, col, value) {
 function promptNewPhilosophy() {
   philosophyModal({ title: 'new philosophy', cta: 'add' }, ({ text, nickname, type }) => {
     const res = addColumn(data, nickname, settings, ui.today, text, type);
-    if (res.error === 'duplicate') { toast('There’s already a philosophy with that nickname'); return; }
+    if (res.error === 'duplicate') { toast("There's already a philosophy with that nickname"); return; }
     if (res.error) return;
     changed();
   });
@@ -418,12 +418,12 @@ function openCellMenu(anchor, date, col) {
     ? COMMON_STATUSES.filter((s) => s.symbol === REVIVED).map(item)
     : [...all.slice(0, own).map(item), 'sep', ...all.slice(own).map(item)];
   items.push('sep', {
-    label: note ? 'edit note…' : 'write a note…',
+    label: note ? 'edit note...' : 'write a note...',
     // Only the note is editable here; the symbol stays as it is.
-    onClick: () => textModal({ title: `${col.name} · ${prettyDate(date).toLowerCase()}`, value: note }, (v) => {
+    onClick: () => textModal({ title: `${col.name} - ${prettyDate(date).toLowerCase()}`, value: note }, (v) => {
       const next = joinCell(curSymbol, v);
       // On an empty square, a note that starts with a symbol would turn into the square's symbol.
-      if (!curSymbol && splitCell(next).symbol) { toast('A note on an empty square can’t start with a symbol'); return; }
+      if (!curSymbol && splitCell(next).symbol) { toast("A note on an empty square can't start with a symbol"); return; }
       setValue(date, col, next);
     }),
   });
@@ -449,12 +449,12 @@ function openColumnPopover(th, col) {
   const pop = h('div', { class: 'popover', role: 'dialog', 'aria-label': col.name },
     h('div', { class: 'popover-name' }, col.name),
     h('div', { class: 'popover-text' }, fullText(col)),
-    h('div', { class: 'popover-meta' }, meta.join(' · ')),
+    h('div', { class: 'popover-meta' }, meta.join(' - ')),
     h('div', { class: 'popover-actions' },
       action('edit', () =>
         philosophyModal({ title: 'edit philosophy', text: fullText(col), nickname: col.name, type: typeOf(col) }, ({ text, nickname, type }) => {
           const f = columnFields(data, nickname || col.name, text, col);
-          if (f.error === 'duplicate') { toast('There’s already a philosophy with that nickname'); return; }
+          if (f.error === 'duplicate') { toast("There's already a philosophy with that nickname"); return; }
           if (f.error) return;
           col.name = f.name;
           col.type = type;
@@ -469,7 +469,7 @@ function openColumnPopover(th, col) {
       }),
       score >= 0 ? action('kill', () => setValue(ui.today, col, DEAD)) : action('revive', () => setValue(ui.today, col, '🪽')),
       action('delete', () =>
-        confirmModal(`Delete “${col.name}”`, 'This removes the philosophy and every entry in it', 'delete', () => {
+        confirmModal(`Delete "${col.name}"`, 'This removes the philosophy and every entry in it', 'delete', () => {
           deleteColumn(data, col.id);
           changed();
         }))));
@@ -671,16 +671,16 @@ function openSettings() {
     const file = fontInput.files[0];
     fontInput.value = '';
     if (!file) return;
-    fontStatus.textContent = 'loading…';
+    fontStatus.textContent = 'loading...';
     try {
       const rec = { name: file.name, bytes: await file.arrayBuffer() };
       await useFontFile(rec);
       await db.set('font', rec);
       preview(); // the loaded font may change what a "font file" choice looks like
-      toast(`Loaded ${file.name}. Pick “font file” for headings or body`);
+      toast(`Loaded ${file.name}. Pick "font file" for headings or body`);
     } catch (e) {
       console.warn('font file not loaded', e);
-      toast('That file isn’t a font this browser can read');
+      toast("That file isn't a font this browser can read");
     }
     refreshFontFile();
   });
@@ -696,16 +696,16 @@ function openSettings() {
     h('div', { class: 'fonts' }, headF.box, bodyF.box),
     h('div', { class: 'font-file' },
       'font file: ', fontStatus, ' ',
-      h('button', { class: 'link', onClick: () => fontInput.click() }, 'load font file…'), ' ',
+      h('button', { class: 'link', onClick: () => fontInput.click() }, 'load font file...'), ' ',
       removeFont, fontInput));
 
   const fileRow = h('div', { class: 'form-section' },
     h('p', null, handle
       ? ['Syncing with ', h('b', null, handle.name)]
-      : canUseFiles ? 'Not connected to a file. Saved in this browser only' : 'This browser can’t open files. Saved in this browser only'),
+      : canUseFiles ? 'Not connected to a file. Saved in this browser only' : "This browser can't open files. Saved in this browser only"),
     h('div', { class: 'row' },
-      canUseFiles ? h('button', { onClick: () => { m.close(); openExistingFile(); } }, handle ? 'switch file…' : 'open .habits file…') : null,
-      canUseFiles && !handle ? h('button', { onClick: () => { m.close(); createNewFile(); } }, 'create new file…') : null,
+      canUseFiles ? h('button', { onClick: () => { m.close(); openExistingFile(); } }, handle ? 'switch file...' : 'open .habits file...') : null,
+      canUseFiles && !handle ? h('button', { onClick: () => { m.close(); createNewFile(); } }, 'create new file...') : null,
       handle ? h('button', { onClick: () => { m.close(); disconnect(); } }, 'disconnect') : null,
       h('button', { onClick: exportCopy }, 'download a copy')));
 
@@ -716,7 +716,7 @@ function openSettings() {
     h('label', { class: 'check' }, auto, 'reorder when opened'));
 
   // Which version this device is running (the offline cache's name, e.g. "v9").
-  const version = h('div', { class: 'version' }, 'version …');
+  const version = h('div', { class: 'version' }, 'version ...');
   body.append(version);
   if ('caches' in window) {
     caches.keys().then((keys) => {
@@ -766,7 +766,7 @@ function renderSync() {
   const t = sync$.time ? new Date(sync$.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase() : '';
   const labels = {
     local: 'not synced',
-    syncing: 'syncing…',
+    syncing: 'syncing...',
     synced: `synced ${t}`,
     permission: 'reconnect',
     error: 'sync problem',
