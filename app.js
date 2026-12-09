@@ -54,6 +54,9 @@ const ui = {
   lastChange: 0,
   today: dateKey(),
   touch: matchMedia('(hover: none)').matches,
+  theoriesOpen: false, // the theory drawer under the bar
+  panelH: 0,
+  barBaseH: 0, // the bar's height with the drawer closed
 };
 const canUseFiles = 'showOpenFilePicker' in window;
 
@@ -750,6 +753,69 @@ function renderSync() {
  * the philosophy names under it, then the bar pinned to the bottom of the screen.
  * The page is kept scrolled relative to the bottom, so today stays next to the bar.
  */
+// ---------------------------------------------------------------------------
+// Theory drawer: swipe up on the bar to open, swipe down to close. Always all the way.
+// ---------------------------------------------------------------------------
+
+const DRAWER_MS = 300;
+
+function setDrawer(open) {
+  if (ui.theoriesOpen === open) return;
+  const bar = document.querySelector('.bar');
+  const wrap = document.querySelector('.grid-wrap');
+  if (!bar) return;
+  // A third of the grid's height (measured with the drawer closed).
+  if (open) ui.panelH = Math.max(120, Math.round((wrap ? wrap.clientHeight : innerHeight * 0.6) / 3));
+  document.documentElement.style.setProperty('--panel-h', `${ui.panelH}px`);
+  ui.theoriesOpen = open;
+  bar.classList.toggle('is-open', open);
+  bar.querySelector('.handle').setAttribute('aria-expanded', String(open));
+  bar.querySelector('.theories').setAttribute('aria-hidden', String(!open));
+  // The grid shrinks/grows in step with the drawer; keep today pinned to its bottom meanwhile.
+  document.documentElement.style.setProperty('--bar-h', `${ui.barBaseH + (open ? ui.panelH : 0)}px`);
+  if (wrap) {
+    const gap = wrap.scrollHeight - wrap.clientHeight - wrap.scrollTop;
+    const end = performance.now() + DRAWER_MS + 80;
+    const follow = () => {
+      wrap.scrollTop = wrap.scrollHeight - wrap.clientHeight - gap;
+      if (performance.now() < end) requestAnimationFrame(follow);
+    };
+    requestAnimationFrame(follow);
+  }
+}
+
+/** Swipe gestures on the bar. One flick opens or closes it completely; there's no halfway. */
+function drawerGestures(bar, list) {
+  let y0 = null;
+  let fromList = false;
+  let listAtTop = true;
+  bar.addEventListener('touchstart', (e) => {
+    y0 = e.touches[0].clientY;
+    fromList = list.contains(e.target);
+    listAtTop = list.scrollTop <= 0;
+  }, { passive: true });
+  bar.addEventListener('touchmove', (e) => {
+    if (y0 === null) return;
+    const dy = e.touches[0].clientY - y0;
+    // Outside the list, the bar never scrolls the page: swipes only work the drawer.
+    if (!fromList && e.cancelable) e.preventDefault();
+    if (!ui.theoriesOpen && dy < -24 && !fromList) { y0 = null; setDrawer(true); }
+    else if (ui.theoriesOpen && dy > 24 && (!fromList || listAtTop)) {
+      // In the list, a downward swipe closes it once the list is scrolled to its top.
+      if (e.cancelable) e.preventDefault();
+      y0 = null;
+      setDrawer(false);
+    }
+  }, { passive: false });
+  bar.addEventListener('touchend', () => { y0 = null; });
+  // Mouse wheel / trackpad: scrolling down on the bar opens, scrolling up (at the list's top) closes.
+  bar.addEventListener('wheel', (e) => {
+    const inList = list.contains(e.target);
+    if (e.deltaY > 0 && !ui.theoriesOpen && !inList) setDrawer(true);
+    else if (e.deltaY < 0 && ui.theoriesOpen && (!inList || list.scrollTop <= 0)) setDrawer(false);
+  }, { passive: true });
+}
+
 /** Mouse: drag the empty space beside the grid to scroll it (touch and wheels scroll there natively). */
 function dragToScroll(wrap, table) {
   wrap.addEventListener('pointerdown', (e) => {
@@ -793,7 +859,24 @@ function render() {
       if (await hasPermission(true)) sync();
     },
   });
-  const bar = h('header', { class: 'bar' },
+  // Theory drawer: every theory, most active first, dead ones struck through at the end.
+  const theories = cols
+    .map((c, i) => ({ c, i }))
+    .filter(({ c }) => typeOf(c) === 'theory')
+    .sort((a, b) => scores[b.c.id] - scores[a.c.id] || a.i - b.i)
+    .map(({ c }) => c);
+  const theoryList = h('div', { class: 'theories-list' },
+    theories.length
+      ? h('ul', null, theories.map((c) => h('li', { class: scores[c.id] < 0 ? 'is-dead' : '' }, fullText(c))))
+      : h('p', { class: 'empty' }, 'no theories yet.'));
+  const handle = h('button', {
+    class: 'handle',
+    'aria-label': 'theories',
+    'aria-expanded': String(ui.theoriesOpen),
+    onClick: () => setDrawer(!ui.theoriesOpen),
+  });
+  const bar = h('header', { class: 'bar' + (ui.theoriesOpen ? ' is-open' : '') },
+    handle,
     h('h1', null, 'ledger'),
     h('nav', null,
       h('button', { class: 'link', onClick: promptNewPhilosophy }, 'add new philosophy'),
@@ -801,9 +884,12 @@ function render() {
       h('button', { class: 'link' + (ui.showScores ? ' is-on' : ''), onClick: () => { ui.showScores = !ui.showScores; render(); } }, 'scores'),
       h('button', { class: 'link', onClick: openSettings }, 'settings')
     ),
-    syncBtn);
+    syncBtn,
+    h('div', { class: 'theories', 'aria-hidden': String(!ui.theoriesOpen) }, theoryList));
+  drawerGestures(bar, theoryList);
   const finish = () => {
     root.append(bar);
+    ui.barBaseH = bar.offsetHeight - (ui.theoriesOpen ? ui.panelH : 0);
     document.documentElement.style.setProperty('--bar-h', `${bar.offsetHeight}px`);
     renderSync();
     const wrap = root.querySelector('.grid-wrap');
