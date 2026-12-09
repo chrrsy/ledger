@@ -51,7 +51,7 @@ Pick one when you add a philosophy (change it later with edit). Rules have a lav
 | | rule | practice | theory |
 |---|---|---|---|
 | 1 | ✅ followed (positive result) | ✅ used | ❇️ resonates |
-| 2 | ✔️ followed (neutral result) | ✖️ unused (no opportunity) | ➖ stable |
+| 2 | ☑️ followed (neutral result) | ✖️ unused (no opportunity) | ➖ stable |
 | 3 | ❌ violated | ❌ unused (opportunity existed) | ❓ doubting |
 
 Every type also has 💡 new (put in automatically when you add one), 🪦 dead and 🪽 revived.

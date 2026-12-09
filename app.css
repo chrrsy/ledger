@@ -144,9 +144,8 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 
 .toast { position: fixed; left: 12px; bottom: calc(var(--bar-h, 40px) + 8px); z-index: 30; background: var(--fg); color: var(--bg); padding: 4px 10px; }
 
-/* Heading font: the title and the row (date) names. Column labels use the body font. */
-.grid th.date { font-family: var(--heading-font, inherit); font-size: var(--heading-size, inherit); line-height: 1; }
-.grid th.col { line-height: 1; }
+/* Heading font: the title, the row (date) names and the column labels. */
+.grid th.date, .grid th.col { font-family: var(--heading-font, inherit); font-size: var(--heading-size, inherit); line-height: 1; }
 
 .fonts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .font-group { display: grid; gap: 6px; align-content: start; }

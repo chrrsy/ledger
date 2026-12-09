@@ -25,7 +25,7 @@ export const COMMON_STATUSES = [
 export const TYPES = {
   rule: [
     { symbol: '✅', label: 'followed (positive result)' },
-    { symbol: '✔️', label: 'followed (neutral result)' },
+    { symbol: '☑️', label: 'followed (neutral result)' },
     { symbol: '❌', label: 'violated' },
   ],
   practice: [
@@ -55,7 +55,7 @@ export function cycleFor(col) {
   return TYPES[typeOf(col)].map((s) => s.symbol);
 }
 
-/** Compare symbols ignoring the invisible emoji-style marker (✔ vs ✔️). */
+/** Compare symbols ignoring the invisible emoji-style marker (☑ vs ☑️). */
 export const sameSymbol = (a, b) => String(a).replace(/️/g, '') === String(b).replace(/️/g, '');
 
 /** The label for a cell's symbol in this philosophy, if it's one of its statuses. */
@@ -146,10 +146,10 @@ export function firstChar(v) {
 
 // Background color of a square, by symbol (the same symbol means the same color in every type).
 const KINDS = {
-  yes: ['✅', '❇', '☑', '👍', '🟢', '✓'], // followed / used / resonates
+  yes: ['✅', '❇', '👍', '🟢', '✓'], // followed / used / resonates
 
   no: ['❌', '✗', '👎', '🔴', '⛔', '✘'], // violated / passed up a chance
-  ok: ['✔'], // followed with a neutral result: grey with a green inner border
+  ok: ['☑', '✔'], // followed with a neutral result: grey with a green inner border
   skip: ['✖', '➖', '⏭', '⚪', '⏸', '-'], // no opportunity / stable
   doubt: ['❓'],
   idea: ['💡', '✨'],
@@ -187,6 +187,13 @@ export function parseData(text) {
   const columns = Array.isArray(d.columns) ? d.columns.filter((c) => c && c.id) : [];
   columns.forEach((c) => { c.name = String(c.name == null ? '' : c.name); });
   const entries = d.entries && typeof d.entries === 'object' && !Array.isArray(d.entries) ? d.entries : {};
+  // ✔️ was the old "followed (neutral result)" symbol; it's ☑️ now.
+  for (const day of Object.values(entries)) {
+    if (!day || typeof day !== 'object') continue;
+    for (const [id, v] of Object.entries(day)) {
+      if (typeof v === 'string' && v.startsWith('✔')) day[id] = '☑️' + v.replace(/^✔️?/u, '');
+    }
+  }
   return Object.assign({}, d, { version: 1, columns, entries });
 }
 
