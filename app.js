@@ -736,6 +736,28 @@ function renderSync() {
  * the philosophy names under it, then the bar pinned to the bottom of the screen.
  * The page is kept scrolled relative to the bottom, so today stays next to the bar.
  */
+/** Mouse: drag the empty space beside the grid to scroll it (touch and wheels scroll there natively). */
+function dragToScroll(wrap, table) {
+  wrap.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || table.contains(e.target)) return;
+    const startY = e.clientY;
+    const startTop = wrap.scrollTop;
+    wrap.setPointerCapture(e.pointerId);
+    wrap.classList.add('is-dragging');
+    const move = (ev) => { wrap.scrollTop = startTop - (ev.clientY - startY); };
+    const up = () => {
+      wrap.classList.remove('is-dragging');
+      wrap.removeEventListener('pointermove', move);
+      wrap.removeEventListener('pointerup', up);
+      wrap.removeEventListener('pointercancel', up);
+    };
+    wrap.addEventListener('pointermove', move);
+    wrap.addEventListener('pointerup', up);
+    wrap.addEventListener('pointercancel', up);
+    e.preventDefault();
+  });
+}
+
 function render() {
   // The grid scrolls on its own; keep its position measured from the bottom so today stays put.
   const wrapOld = root.querySelector('.grid-wrap');
@@ -882,9 +904,12 @@ function render() {
   }
 
   // Names stay stuck to the top of the grid while it scrolls.
-  const wrap = h('div', { class: 'grid-wrap' }, h('table', { class: 'grid' }, h('thead', null, headRow), body));
-  wrap.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') ui.overGrid = true; });
-  wrap.addEventListener('pointerleave', () => { ui.overGrid = false; });
+  // The scroll area spans the full width, so the empty space beside the grid scrolls it too.
+  const table = h('table', { class: 'grid' }, h('thead', null, headRow), body);
+  const wrap = h('div', { class: 'grid-wrap' }, table);
+  table.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') ui.overGrid = true; });
+  table.addEventListener('pointerleave', () => { ui.overGrid = false; });
+  dragToScroll(wrap, table);
   loadOlderOnScroll(wrap);
   root.append(wrap);
   const list = scoreList();

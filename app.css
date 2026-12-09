@@ -216,3 +216,10 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
   .form label.check { min-height: 40px; }
   .form label.check input { width: 22px; height: 22px; }
 }
+/* The scroll area spans the full width, so the empty space beside the grid scrolls it */
+.grid-wrap { align-self: stretch; width: 100%; }
+@media (hover: hover) {
+  .grid-wrap { cursor: grab; }
+  .grid-wrap.is-dragging { cursor: grabbing; }
+  .grid-wrap .grid { cursor: auto; }
+}
