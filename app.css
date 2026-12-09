@@ -79,14 +79,18 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 }
 .cell.is-abandoned { opacity: 0.45; }
 
-/* Column names hang under the grid, running downward so the squares stay square */
-.grid tfoot th { border-bottom: none; vertical-align: top; }
+/* Column names run upward so the squares stay square, and stick to the top while the days scroll */
+.grid thead th {
+  position: sticky; top: 0; z-index: 2; background: var(--bg);
+  border-top: none; vertical-align: bottom;
+  box-shadow: inset 0 -1px var(--line); /* collapsed borders don't travel with sticky cells */
+}
 .grid th.col {
   width: var(--sq); max-width: var(--sq); padding: 4px 0;
   font-weight: normal; cursor: pointer;
 }
 .grid th.col span {
-  writing-mode: vertical-rl;
+  writing-mode: vertical-rl; transform: rotate(180deg);
   display: inline-block; max-height: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .grid th.col:hover span, .grid th.col.is-open span { text-decoration: underline; }
@@ -95,7 +99,10 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .grid th.col.is-pinned span::before { content: "* "; }
 
 .grid th.date { border-left: none; padding: 0 8px 0 0; text-align: right; font-weight: normal; color: var(--muted); white-space: nowrap; }
-.grid tfoot th.date { border: none; }
+.grid thead th.date { border: none; box-shadow: none; }
+/* Dates stay put when there are more philosophies than fit across */
+.grid th.date { position: sticky; left: 0; z-index: 1; background: var(--bg); }
+.grid thead th.date { z-index: 3; }
 .grid tr.is-today th.date { color: var(--fg); font-weight: bold; }
 
 /* Scores */
@@ -158,11 +165,14 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 }
 .version { color: var(--muted); font-size: 0.85em; }
 
-/* Anchor everything to the bottom: today sits right above the bar, older days stack upward */
-#app { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; }
-.grid-wrap { max-width: 100%; }
+/* The page itself doesn't scroll: the grid fills the space above the bar and scrolls inside it,
+   with today at the bottom and older days loading as you scroll up. */
+#app { height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; }
+.grid-wrap { flex: 1 1 0; min-height: 0; max-width: 100%; overflow: auto; overscroll-behavior: contain; }
 .bar .sync { margin-left: auto; }
 @media (max-width: 600px) {
   /* two lines on a phone: "ledger" and sync status on top, the actions below */
   .bar nav { order: 3; flex-basis: 100%; gap: 6px 16px; }
 }
+.grid-wrap { scrollbar-width: none; }
+.grid-wrap::-webkit-scrollbar { display: none; }

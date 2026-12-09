@@ -526,7 +526,6 @@ function openSettings() {
   statuses.value = settings.statuses;
   const cycle = h('input', { type: 'text', value: settings.clickCycle });
   const halfLife = h('input', { type: 'number', min: '1', step: '1', value: settings.halfLifeDays });
-  const days = h('input', { type: 'number', min: '1', step: '1', value: settings.daysShown });
   const abandon = h('input', { type: 'text', value: settings.abandonMarkers });
   const newEntry = h('input', { type: 'text', value: settings.newColumnEntry });
   const auto = h('input', { type: 'checkbox' });
@@ -627,7 +626,6 @@ function openSettings() {
     field('abandon markers', abandon, 'if a philosophy’s latest entry contains one, it moves to the far right.'),
     field('new philosophy entry', newEntry, 'put in today’s cell when you add one. empty for none.'),
     field('half-life (days)', halfLife, 'how fast old entries lose weight.'),
-    field('days shown', days),
     h('label', { class: 'check' }, auto, 'reorder automatically'));
 
   // Which version this device is running (the offline cache's name, e.g. "v9").
@@ -661,10 +659,8 @@ function openSettings() {
             abandonMarkers: abandon.value,
             newColumnEntry: newEntry.value.trim(),
             halfLifeDays: Number(halfLife.value) > 0 ? Number(halfLife.value) : settings.halfLifeDays,
-            daysShown: Math.round(Number(days.value)) > 0 ? Math.round(Number(days.value)) : settings.daysShown,
             autoReorder: auto.checked,
           });
-          ui.days = Math.max(ui.days, settings.daysShown);
           saveSettings();
           applyFont();
           if (settings.autoReorder) reorder(false);
@@ -703,9 +699,10 @@ function renderSync() {
  * The page is kept scrolled relative to the bottom, so today stays next to the bar.
  */
 function render() {
+  // The grid scrolls on its own; keep its position measured from the bottom so today stays put.
   const wrapOld = root.querySelector('.grid-wrap');
   const scrollLeft = wrapOld ? wrapOld.scrollLeft : 0;
-  const fromBottom = ui.rendered ? document.documentElement.scrollHeight - scrollY : 0;
+  const fromBottom = wrapOld ? wrapOld.scrollHeight - wrapOld.scrollTop : 0;
   if (floating && !floating.el.isConnected) floating = null;
   closeFloating();
   root.replaceChildren();
@@ -736,11 +733,26 @@ function render() {
   const finish = () => {
     root.append(bar);
     document.documentElement.style.setProperty('--bar-h', `${bar.offsetHeight}px`);
-    const wrap = root.querySelector('.grid-wrap');
-    if (wrap) wrap.scrollLeft = scrollLeft;
-    scrollTo(0, document.documentElement.scrollHeight - fromBottom);
-    ui.rendered = true;
     renderSync();
+    const wrap = root.querySelector('.grid-wrap');
+    if (!wrap) return;
+    wrap.scrollLeft = scrollLeft;
+    wrap.scrollTop = fromBottom ? wrap.scrollHeight - fromBottom : wrap.scrollHeight;
+    // Fill the screen: if every day fits with room to spare, show enough older days to fill it.
+    const row = wrap.querySelector('tbody tr');
+    const spare = wrap.clientHeight - wrap.scrollHeight;
+    if (row && wrap.scrollHeight <= wrap.clientHeight && ui.days < 3660) {
+      ui.days += Math.max(7, Math.ceil(spare / row.offsetHeight) + 7);
+      render();
+    }
+  };
+  // Scrolling up near the oldest row loads two more weeks above it.
+  const loadOlderOnScroll = (wrap) => {
+    wrap.addEventListener('scroll', () => {
+      if (wrap.scrollTop > 60 || ui.days >= 3660) return;
+      ui.days += 14;
+      render();
+    }, { passive: true });
   };
 
   if (!handle && canUseFiles && !localStorage.getItem('habit-ledger-hide-connect')) {
@@ -774,12 +786,6 @@ function render() {
     finish();
     return;
   }
-
-  // Older days are further up, so "more days" lives at the top.
-  root.append(
-    h('p', { class: 'more' },
-      h('button', { class: 'link', onClick: () => { ui.days += Number(settings.daysShown) || 14; render(); } }, 'more days'),
-      h('span', null, ui.touch ? ' · tap to cycle, hold for options, tap a name for the full text' : ' · click to cycle, right-click for options, click a name for the full text')));
 
   // Grid: one square per day per philosophy, oldest first so today is the bottom row
   const dates = [];
@@ -837,10 +843,11 @@ function render() {
     body.append(tr);
   }
 
-  // Names go under the grid, next to today and the bar.
-  const wrap = h('div', { class: 'grid-wrap' }, h('table', { class: 'grid' }, body, h('tfoot', null, headRow)));
+  // Names stay stuck to the top of the grid while it scrolls.
+  const wrap = h('div', { class: 'grid-wrap' }, h('table', { class: 'grid' }, h('thead', null, headRow), body));
   wrap.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') ui.overGrid = true; });
   wrap.addEventListener('pointerleave', () => { ui.overGrid = false; });
+  loadOlderOnScroll(wrap);
   root.append(wrap);
   const list = scoreList();
   if (list) root.append(list);
