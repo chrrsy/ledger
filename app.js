@@ -244,23 +244,25 @@ function openMenu(anchor, items) {
 
 // --- dialogs -------------------------------------------------------------------
 
-function openModal({ title, body, actions, onDismiss }) {
+// sheet: a long form (settings) that fills the screen on a phone, with its buttons pinned to the bottom.
+function openModal({ title, body, actions, onDismiss, sheet = false }) {
   closeFloating();
   const overlay = h('div', { class: 'overlay' });
   const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey, true); };
   const dismiss = () => { close(); if (onDismiss) onDismiss(); }; // Escape or click outside
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); dismiss(); } };
   const buttons = (actions || []).map((a) => h('button', { onClick: () => { if (a.onClick() !== false) close(); } }, a.label));
-  const dialog = h('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+  const dialog = h('div', { class: sheet ? 'dialog is-sheet' : 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
     h('div', { class: 'dialog-title' }, title),
-    h('div', null, body),
+    h('div', { class: 'dialog-body' }, body),
     buttons.length ? h('div', { class: 'dialog-actions' }, buttons) : null);
+  if (sheet) overlay.classList.add('has-sheet');
   overlay.append(dialog);
   overlay.addEventListener('pointerdown', (e) => { if (e.target === overlay) dismiss(); });
   document.addEventListener('keydown', onKey, true);
   document.body.append(overlay);
   const focusable = dialog.querySelector('textarea, input');
-  if (focusable) setTimeout(() => focusable.focus(), 0);
+  if (focusable && !sheet) setTimeout(() => focusable.focus(), 0); // no keyboard popping up on open
   return { close, dialog, buttons };
 }
 
@@ -268,26 +270,23 @@ function confirmModal(title, text, cta, onConfirm) {
   openModal({ title, body: h('p', null, text), actions: [{ label: 'cancel', onClick: () => {} }, { label: cta, onClick: onConfirm }] });
 }
 
-function textModal({ title, value = '', placeholder = '' }, onSubmit) {
-  const input = h('input', { type: 'text', placeholder, value });
+function textModal({ title, value = '' }, onSubmit) {
+  const input = h('input', { type: 'text', value });
   const m = openModal({ title, body: input, actions: [{ label: 'save', onClick: () => onSubmit(input.value) }] });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); m.buttons[0].click(); } });
   setTimeout(() => input.select(), 0);
 }
 
 function philosophyModal({ title, text = '', nickname = '', cta = 'save' }, onSubmit) {
-  const textEl = h('textarea', { rows: '3', placeholder: 'e.g. take my pill 1–1.5 hours before i plan to wake up' });
+  const textEl = h('textarea', { rows: '3' });
   textEl.value = text;
   const nickEl = h('input', { type: 'text' });
   nickEl.value = nickname;
   let touched = !!nickname;
-  const suggest = () => { nickEl.placeholder = columnFields(emptyData(), '', textEl.value).name || 'e.g. early pill'; };
-  suggest();
-  textEl.addEventListener('input', suggest);
   nickEl.addEventListener('input', () => { touched = true; });
   const body = h('div', { class: 'form' },
     h('label', null, 'philosophy', textEl),
-    h('label', null, 'nickname (column label)', nickEl));
+    h('label', null, 'nickname', nickEl));
   const m = openModal({ title, body, actions: [{ label: cta, onClick: () => onSubmit({ text: textEl.value, nickname: touched ? nickEl.value : '' }) }] });
   for (const el of [textEl, nickEl]) {
     el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); m.buttons[0].click(); } });
@@ -368,7 +367,7 @@ function openCellMenu(anchor, date, col) {
   }));
   items.push('sep', {
     label: hasNote(cur) ? 'edit note…' : 'write a note…',
-    onClick: () => textModal({ title: `${col.name} · ${prettyDate(date).toLowerCase()}`, placeholder: 'e.g. ✅ only 10 minutes', value: cur }, (v) => setValue(date, col, v)),
+    onClick: () => textModal({ title: `${col.name} · ${prettyDate(date).toLowerCase()}`, value: cur }, (v) => setValue(date, col, v)),
   });
   if (cur) items.push({ label: 'clear', onClick: () => setValue(date, col, '') });
   openMenu(anchor, items);
@@ -559,7 +558,7 @@ function exportCopy() {
 // ---------------------------------------------------------------------------
 
 function openSettings() {
-  const field = (label, el, hint) => h('label', null, label, el, hint ? h('small', null, hint) : null);
+  const field = (label, el) => h('label', null, label, el);
   const statuses = h('textarea', { rows: '5' });
   statuses.value = settings.statuses;
   const cycle = h('input', { type: 'text', value: settings.clickCycle });
@@ -573,15 +572,14 @@ function openSettings() {
   const fontControls = (title, ids, cur, curCustom, curSize) => {
     const sel = h('select', null, ids.map(([id, label]) => h('option', { value: id }, fontLabel(id, label))));
     sel.value = cur;
-    const custom = h('input', { type: 'text', value: curCustom, placeholder: 'any installed font, e.g. Iosevka' });
+    const custom = h('input', { type: 'text', value: curCustom });
     const size = h('input', { type: 'number', min: '10', max: '24', step: '1', value: curSize });
     const customRow = h('label', null, 'font name', custom);
     customRow.hidden = cur !== 'custom';
     const box = h('div', { class: 'font-group' },
       h('div', { class: 'font-title' }, title),
-      h('label', null, 'font', sel),
-      customRow,
-      h('label', null, 'size', size));
+      h('div', { class: 'font-row' }, h('label', null, 'font', sel), h('label', { class: 'font-size' }, 'size', size)),
+      customRow);
     return { sel, custom, size, customRow, box };
   };
   const bodyF = fontControls('body font', FONTS, settings.font, settings.customFont, settings.fontSize);
@@ -660,11 +658,11 @@ function openSettings() {
   const body = h('div', { class: 'form' },
     fontRow,
     fileRow,
-    field('statuses', statuses, 'one per line: symbol, then description. these are the right-click options.'),
-    field('click cycles through', cycle, 'comma-separated.'),
-    field('abandon markers', abandon, 'if a philosophy’s latest entry contains one, it moves to the far right.'),
-    field('new philosophy entry', newEntry, 'put in today’s cell when you add one. empty for none.'),
-    field('half-life (days)', halfLife, 'how fast old entries lose weight.'),
+    field('statuses', statuses),
+    field('click cycles through', cycle),
+    field('abandon markers', abandon),
+    field('new philosophy entry', newEntry),
+    field('half-life (days)', halfLife),
     h('label', { class: 'check' }, auto, 'reorder automatically'));
 
   // Which version this device is running (the offline cache's name, e.g. "v9").
@@ -679,6 +677,7 @@ function openSettings() {
 
   const m = openModal({
     title: 'settings',
+    sheet: true,
     body,
     onDismiss: () => applyFont(),
     actions: [

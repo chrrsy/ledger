@@ -176,3 +176,43 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 }
 .grid-wrap { scrollbar-width: none; }
 .grid-wrap::-webkit-scrollbar { display: none; }
+
+/* Anything marked hidden stays hidden, even where a rule sets display */
+[hidden] { display: none !important; }
+
+/* Font: the font list and its size on one row */
+.font-row { display: flex; gap: 8px; align-items: end; }
+.font-row label:first-child { flex: 1; min-width: 0; }
+.font-row select { width: 100%; }
+.font-size { width: 5em; }
+.font-size input { width: 100%; }
+
+/* Settings on a phone: a full screen sheet; the title stays at the top, cancel / save at the bottom */
+@media (max-width: 600px) {
+  .overlay.has-sheet { padding: 0; place-items: stretch; }
+  .dialog.is-sheet {
+    width: 100%; height: 100vh; height: 100dvh; max-height: none; border: none; padding: 0;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .is-sheet .dialog-title {
+    margin: 0; padding: max(12px, env(safe-area-inset-top)) 16px 10px; border-bottom: 1px solid var(--line);
+  }
+  .is-sheet .dialog-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px 16px 20px; }
+  .is-sheet .dialog-actions {
+    margin: 0; border-top: 1px solid var(--line);
+    padding: 10px 16px max(10px, env(safe-area-inset-bottom));
+  }
+  .is-sheet .dialog-actions button { flex: 1; }
+  .is-sheet .form { gap: 16px; }
+  .is-sheet .form-section { padding-bottom: 16px; }
+}
+
+/* Touch: tap targets big enough for a thumb */
+@media (hover: none) {
+  .dialog input[type="text"], .dialog input[type="number"], .dialog select, .dialog-actions button { min-height: 44px; }
+  .dialog-actions button { padding: 0 18px; }
+  .dialog-body button { min-height: 40px; }
+  .dialog-body button.link { padding: 0 4px; }
+  .form label.check { min-height: 40px; }
+  .form label.check input { width: 22px; height: 22px; }
+}
