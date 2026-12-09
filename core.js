@@ -149,14 +149,15 @@ const KINDS = {
   yes: ['✅', '❇', '☑', '👍', '🟢', '✓'], // followed / used / resonates
 
   no: ['❌', '✗', '👎', '🔴', '⛔', '✘'], // violated / passed up a chance
-  skip: ['✔', '✖', '➖', '⏭', '⚪', '⏸', '-'], // followed with a neutral result / no opportunity / stable
+  ok: ['✔'], // followed with a neutral result: grey with a green inner border
+  skip: ['✖', '➖', '⏭', '⚪', '⏸', '-'], // no opportunity / stable
   doubt: ['❓'],
   idea: ['💡', '✨'],
   dead: ['🪦', '⚰', '💀'],
   revived: ['🪽'],
 };
 
-/** 'yes' | 'no' | 'skip' | 'doubt' | 'idea' | 'dead' | 'revived' | 'other' | '' (empty) */
+/** 'yes' | 'ok' | 'no' | 'skip' | 'doubt' | 'idea' | 'dead' | 'revived' | 'other' | '' (empty) */
 export function statusKind(v, settings) {
   if (isEmptyValue(v, settings)) return '';
   if (isAbandonValue(v)) return 'dead';

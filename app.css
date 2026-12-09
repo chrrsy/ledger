@@ -69,6 +69,7 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .k-yes { background: var(--yes); }
 .k-no { background: var(--no); }
 .k-skip { background: var(--skip); }
+.k-ok { background: var(--skip); box-shadow: inset 0 0 0 3px var(--yes); }
 .k-idea { background: var(--idea); }
 .k-dead { background: var(--dead); }
 .k-other { background: var(--other); }
