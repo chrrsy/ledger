@@ -144,16 +144,12 @@ function applyFont(s = settings) {
   root.setProperty('--heading-font', heading);
   const headingSize = Number(s.headingFontSize) || bodySize;
   root.setProperty('--heading-size', `${headingSize}px`);
-  // The app name "ledger" has its own font; "same as heading" follows the heading font.
-  root.setProperty('--title-font', !s.titleFont || s.titleFont === 'same' ? heading : fontStack(s.titleFont, s.titleCustomFont));
-  root.setProperty('--title-size', `${Number(s.titleFontSize) || headingSize}px`);
 }
 
 function loadSettings() {
   const defaults = Object.assign({}, DEFAULT_SETTINGS, {
     font: 'mono', customFont: '', fontSize: 14,
     headingFont: 'same', headingCustomFont: '', headingFontSize: 14,
-    titleFont: 'same', titleCustomFont: '', titleFontSize: 14,
   });
   try {
     return Object.assign(defaults, JSON.parse(localStorage.getItem('habit-ledger-settings') || '{}'));
@@ -597,11 +593,11 @@ function openSettings() {
   auto.checked = settings.autoReorder;
 
   // Fonts: changes apply live so you can flip through them; cancel puts the old ones back.
-  const fontControls = (title, ids, cur, curCustom, curSize, maxSize = 24) => {
+  const fontControls = (title, ids, cur, curCustom, curSize) => {
     const sel = h('select', null, ids.map(([id, label]) => h('option', { value: id }, fontLabel(id, label))));
     sel.value = cur;
     const custom = h('input', { type: 'text', value: curCustom });
-    const size = h('input', { type: 'number', min: '10', max: String(maxSize), step: '1', value: curSize });
+    const size = h('input', { type: 'number', min: '10', max: '24', step: '1', value: curSize });
     const customRow = h('label', null, 'font name', custom);
     customRow.hidden = cur !== 'custom';
     const box = h('div', { class: 'font-group' },
@@ -613,24 +609,21 @@ function openSettings() {
   const bodyF = fontControls('body font', FONTS, settings.font, settings.customFont, settings.fontSize);
   const headF = fontControls('heading font', [['same', 'same as body'], ...FONTS],
     settings.headingFont, settings.headingCustomFont, settings.headingFontSize);
-  const titleF = fontControls('title font', [['same', 'same as heading'], ...FONTS],
-    settings.titleFont || 'same', settings.titleCustomFont || '', settings.titleFontSize || settings.headingFontSize, 48);
   const pending = () => ({
     font: bodyF.sel.value, customFont: bodyF.custom.value.trim(), fontSize: bodyF.size.value,
     headingFont: headF.sel.value, headingCustomFont: headF.custom.value.trim(), headingFontSize: headF.size.value,
-    titleFont: titleF.sel.value, titleCustomFont: titleF.custom.value.trim(), titleFontSize: titleF.size.value,
   });
   const preview = () => {
-    for (const f of [titleF, bodyF, headF]) f.customRow.hidden = f.sel.value !== 'custom';
+    for (const f of [bodyF, headF]) f.customRow.hidden = f.sel.value !== 'custom';
     applyFont(pending());
   };
-  for (const f of [titleF, bodyF, headF]) {
+  for (const f of [bodyF, headF]) {
     f.sel.addEventListener('change', preview);
     f.sel.addEventListener('keyup', preview); // arrowing through the list previews too
     f.custom.addEventListener('input', preview);
     f.size.addEventListener('input', preview);
   }
-  const clampSize = (v, fallback, max = 24) => Math.min(max, Math.max(10, Math.round(Number(v)) || fallback));
+  const clampSize = (v, fallback) => Math.min(24, Math.max(10, Math.round(Number(v)) || fallback));
   // Load your own font file (e.g. SimSun.ttf from OneDrive). It's saved on this device right away.
   const fontInput = h('input', { type: 'file', accept: '.ttf,.otf,.woff,.woff2', hidden: true });
   const fontStatus = h('span');
@@ -654,7 +647,7 @@ function openSettings() {
       await useFontFile(rec);
       await db.set('font', rec);
       preview(); // the loaded font may change what a "font file" choice looks like
-      toast(`Loaded ${file.name}. Pick “font file” for any of the fonts`);
+      toast(`Loaded ${file.name}. Pick “font file” for headings or body`);
     } catch (e) {
       console.warn('font file not loaded', e);
       toast('That file isn’t a font this browser can read');
@@ -664,13 +657,13 @@ function openSettings() {
   removeFont.addEventListener('click', async () => {
     await useFontFile(null);
     await db.del('font');
-    for (const f of [titleF, bodyF, headF]) if (f.sel.value === 'file') f.sel.value = f === bodyF ? 'mono' : 'same';
+    for (const f of [bodyF, headF]) if (f.sel.value === 'file') f.sel.value = f === headF ? 'same' : 'mono';
     refreshFontFile();
     preview();
   });
   refreshFontFile();
   const fontRow = h('div', { class: 'form-section' },
-    h('div', { class: 'fonts' }, titleF.box, headF.box, bodyF.box),
+    h('div', { class: 'fonts' }, headF.box, bodyF.box),
     h('div', { class: 'font-file' },
       'font file: ', fontStatus, ' ',
       h('button', { class: 'link', onClick: () => fontInput.click() }, 'load font file…'), ' ',
@@ -719,9 +712,6 @@ function openSettings() {
             headingFont: headF.sel.value,
             headingCustomFont: headF.custom.value.trim(),
             headingFontSize: clampSize(headF.size.value, 14),
-            titleFont: titleF.sel.value,
-            titleCustomFont: titleF.custom.value.trim(),
-            titleFontSize: clampSize(titleF.size.value, 14, 48),
             halfLifeDays: Number(halfLife.value) > 0 ? Number(halfLife.value) : settings.halfLifeDays,
             autoReorder: auto.checked,
           });

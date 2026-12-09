@@ -144,15 +144,15 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 
 .toast { position: fixed; left: 12px; bottom: calc(var(--bar-h, 40px) + 8px); z-index: 30; background: var(--fg); color: var(--bg); padding: 4px 10px; }
 
-/* Heading font: the row (date) names and the column labels. The title "ledger" has its own font. */
+/* Heading font: the title, the row (date) names and the column labels. */
 .grid th.date, .grid th.col { font-family: var(--heading-font, inherit); font-size: var(--heading-size, inherit); line-height: 1; }
 
 .fonts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.fonts > .font-group:first-child { grid-column: 1 / -1; } /* the title font gets its own row */
 .font-group { display: grid; gap: 6px; align-content: start; }
 .font-title { font-weight: bold; }
 @media (max-width: 520px) { .fonts { grid-template-columns: 1fr; } }
-h1 { font-family: var(--title-font, inherit); font-size: var(--title-size, 1em); }
+/* The title "ledger": heading font, 1pt larger than the headings */
+h1 { font-family: var(--heading-font, inherit); font-size: calc(var(--heading-size, 14px) + 1pt); }
 .font-file { margin-top: 10px; }
 
 /* Feel like an app, not a web page */
