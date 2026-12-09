@@ -1,8 +1,10 @@
 // ledger: UI, on-device storage, and file sync.
 import {
-  DEFAULT_SETTINGS, dateKey, addDays, prettyDate, shortDate, parseStatuses, isAbandonValue, emptyData, parseData,
+  DEFAULT_SETTINGS, dateKey, addDays, prettyDate, shortDate, emptyData, parseData,
   serialize, fullText, columnFields, getCell, setCell, nextInCycle, addColumn, deleteColumn, scoreColumns,
   reorderColumns, sameOrder, merge3, firstChar, statusKind, hasNote,
+  TYPES, DEAD, REVIVED, COMMON_STATUSES, typeOf, statusesFor, cycleFor, statusLabel, sameSymbol,
+  deadBefore, deadRuleBroken,
 } from './core.js';
 
 // ---------------------------------------------------------------------------
@@ -277,7 +279,17 @@ function textModal({ title, value = '' }, onSubmit) {
   setTimeout(() => input.select(), 0);
 }
 
-function philosophyModal({ title, text = '', nickname = '', cta = 'save' }, onSubmit) {
+function philosophyModal({ title, text = '', nickname = '', type = 'rule', cta = 'save' }, onSubmit) {
+  // Type: three side-by-side choices (rule / practice / theory)
+  let chosen = type;
+  const typeButtons = Object.keys(TYPES).map((t) => {
+    const b = h('button', { type: 'button', class: `type-choice t-${t}`, 'aria-pressed': String(t === chosen) }, t);
+    b.addEventListener('click', () => {
+      chosen = t;
+      for (const x of typeButtons) x.setAttribute('aria-pressed', String(x === b));
+    });
+    return b;
+  });
   const textEl = h('textarea', { rows: '3' });
   textEl.value = text;
   const nickEl = h('input', { type: 'text' });
@@ -285,9 +297,10 @@ function philosophyModal({ title, text = '', nickname = '', cta = 'save' }, onSu
   let touched = !!nickname;
   nickEl.addEventListener('input', () => { touched = true; });
   const body = h('div', { class: 'form' },
+    h('div', { class: 'type-picker', role: 'group', 'aria-label': 'type' }, typeButtons),
     h('label', null, 'philosophy', textEl),
     h('label', null, 'nickname', nickEl));
-  const m = openModal({ title, body, actions: [{ label: cta, onClick: () => onSubmit({ text: textEl.value, nickname: touched ? nickEl.value : '' }) }] });
+  const m = openModal({ title, body, actions: [{ label: cta, onClick: () => onSubmit({ text: textEl.value, nickname: touched ? nickEl.value : '', type: chosen }) }] });
   for (const el of [textEl, nickEl]) {
     el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); m.buttons[0].click(); } });
   }
@@ -344,14 +357,23 @@ function tick() {
   }
 }
 
+/** Every edit to a square goes through here, so the dead rule can't be broken. */
 function setValue(date, col, value) {
+  const before = getCell(data, date, col.id);
   setCell(data, date, col.id, value, settings);
+  if (deadRuleBroken(data, col.id)) {
+    setCell(data, date, col.id, before, settings);
+    toast(value && deadBefore(data, col.id, date)
+      ? `${col.name} is dead here: only 🪽 revived can come next`
+      : 'after 🪦 the next entry has to be 🪽 revived');
+    return;
+  }
   changed();
 }
 
 function promptNewPhilosophy() {
-  philosophyModal({ title: 'new philosophy', cta: 'add' }, ({ text, nickname }) => {
-    const res = addColumn(data, nickname, settings, ui.today, text);
+  philosophyModal({ title: 'new philosophy', cta: 'add' }, ({ text, nickname, type }) => {
+    const res = addColumn(data, nickname, settings, ui.today, text, type);
     if (res.error === 'duplicate') { toast('there’s already a philosophy with that nickname'); return; }
     if (res.error) return;
     changed();
@@ -360,11 +382,14 @@ function promptNewPhilosophy() {
 
 function openCellMenu(anchor, date, col) {
   const cur = getCell(data, date, col.id).trim();
-  const items = parseStatuses(settings.statuses).map((s) => ({
-    label: `${s.symbol} ${s.label.toLowerCase()}`,
-    checked: cur === s.symbol,
-    onClick: () => setValue(date, col, s.symbol),
-  }));
+  // The type's own symbols, then the three every type shares.
+  const item = (s) => ({ label: `${s.symbol} ${s.label}`, checked: sameSymbol(cur, s.symbol), onClick: () => setValue(date, col, s.symbol) });
+  const all = statusesFor(col);
+  const own = all.length - 3;
+  // While dead, the only thing that can come next is 🪽.
+  const items = deadBefore(data, col.id, date)
+    ? COMMON_STATUSES.filter((s) => s.symbol === REVIVED).map(item)
+    : [...all.slice(0, own).map(item), 'sep', ...all.slice(own).map(item)];
   items.push('sep', {
     label: hasNote(cur) ? 'edit note…' : 'write a note…',
     onClick: () => textModal({ title: `${col.name} · ${prettyDate(date).toLowerCase()}`, value: cur }, (v) => setValue(date, col, v)),
@@ -374,7 +399,9 @@ function openCellMenu(anchor, date, col) {
 }
 
 function onCellClick(cell, date, col) {
-  const next = nextInCycle(getCell(data, date, col.id), settings);
+  // While dead, a click toggles 🪽 revived.
+  const cycle = deadBefore(data, col.id, date) ? [REVIVED] : cycleFor(col);
+  const next = nextInCycle(getCell(data, date, col.id), cycle);
   if (next === null) return openCellMenu(cell, date, col); // only when the click cycle is empty
   setValue(date, col, next);
 }
@@ -382,22 +409,22 @@ function onCellClick(cell, date, col) {
 function openColumnPopover(th, col) {
   if (floating && floating.owner === th) return closeFloating();
   const score = scoreColumns(data, settings, ui.today)[col.id];
-  const meta = [];
+  const meta = [typeOf(col)];
   if (col.created) meta.push(`added ${prettyDate(col.created).toLowerCase()}`);
-  meta.push(score < 0 ? 'abandoned' : `activity ${score.toFixed(2)}`);
+  meta.push(score < 0 ? 'dead' : `activity ${score.toFixed(2)}`);
   const action = (label, fn) => h('button', { onClick: () => { closeFloating(); fn(); } }, label);
-  const abandon = parseStatuses(settings.statuses).find((s) => isAbandonValue(s.symbol, settings));
   const pop = h('div', { class: 'popover', role: 'dialog', 'aria-label': col.name },
     h('div', { class: 'popover-name' }, col.name),
     h('div', { class: 'popover-text' }, fullText(col)),
     h('div', { class: 'popover-meta' }, meta.join(' · ')),
     h('div', { class: 'popover-actions' },
       action('edit', () =>
-        philosophyModal({ title: 'edit philosophy', text: fullText(col), nickname: col.name }, ({ text, nickname }) => {
+        philosophyModal({ title: 'edit philosophy', text: fullText(col), nickname: col.name, type: typeOf(col) }, ({ text, nickname, type }) => {
           const f = columnFields(data, nickname || col.name, text, col);
           if (f.error === 'duplicate') { toast('there’s already a philosophy with that nickname'); return; }
           if (f.error) return;
           col.name = f.name;
+          col.type = type;
           if (f.text) col.text = f.text;
           else delete col.text;
           changed({ reorderLater: false });
@@ -408,7 +435,7 @@ function openColumnPopover(th, col) {
         reorder(false);
         changed({ reorderLater: false });
       }),
-      abandon && score >= 0 ? action('abandon', () => setValue(ui.today, col, abandon.symbol)) : null,
+      score >= 0 ? action('kill', () => setValue(ui.today, col, DEAD)) : action('revive', () => setValue(ui.today, col, '🪽')),
       action('delete', () =>
         confirmModal(`delete “${col.name}”?`, 'this removes the philosophy and every entry in it.', 'delete', () => {
           deleteColumn(data, col.id);
@@ -559,12 +586,7 @@ function exportCopy() {
 
 function openSettings() {
   const field = (label, el) => h('label', null, label, el);
-  const statuses = h('textarea', { rows: '5' });
-  statuses.value = settings.statuses;
-  const cycle = h('input', { type: 'text', value: settings.clickCycle });
   const halfLife = h('input', { type: 'number', min: '1', step: '1', value: settings.halfLifeDays });
-  const abandon = h('input', { type: 'text', value: settings.abandonMarkers });
-  const newEntry = h('input', { type: 'text', value: settings.newColumnEntry });
   const auto = h('input', { type: 'checkbox' });
   auto.checked = settings.autoReorder;
 
@@ -658,10 +680,6 @@ function openSettings() {
   const body = h('div', { class: 'form' },
     fontRow,
     fileRow,
-    field('statuses', statuses),
-    field('click cycles through', cycle),
-    field('abandon markers', abandon),
-    field('new philosophy entry', newEntry),
     field('half-life (days)', halfLife),
     h('label', { class: 'check' }, auto, 'reorder automatically'));
 
@@ -692,10 +710,6 @@ function openSettings() {
             headingFont: headF.sel.value,
             headingCustomFont: headF.custom.value.trim(),
             headingFontSize: clampSize(headF.size.value, 14),
-            statuses: statuses.value,
-            clickCycle: cycle.value,
-            abandonMarkers: abandon.value,
-            newColumnEntry: newEntry.value.trim(),
             halfLifeDays: Number(halfLife.value) > 0 ? Number(halfLife.value) : settings.halfLifeDays,
             autoReorder: auto.checked,
           });
@@ -769,8 +783,6 @@ function render() {
 
   const scores = scoreColumns(data, settings, ui.today);
   const cols = data.columns;
-  const statuses = parseStatuses(settings.statuses);
-  const labelOf = (v) => (statuses.find((s) => s.symbol === v.trim()) || {}).label;
 
   // Bottom bar (added to the page last)
   const syncBtn = h('button', {
@@ -855,7 +867,7 @@ function render() {
   for (const col of cols) {
     const s = scores[col.id];
     const th = h('th', {
-      class: ['col', s < 0 ? 'is-abandoned' : '', s === 0 ? 'is-idle' : '', col.pinned ? 'is-pinned' : ''].filter(Boolean).join(' '),
+      class: ['col', `t-${typeOf(col)}`, s < 0 ? 'is-abandoned' : '', s === 0 ? 'is-idle' : '', col.pinned ? 'is-pinned' : ''].filter(Boolean).join(' '),
       tabindex: '0',
       role: 'button',
       'aria-haspopup': 'dialog',
@@ -873,9 +885,9 @@ function render() {
     for (const col of cols) {
       const v = getCell(data, date, col.id);
       const kind = statusKind(v, settings);
-      const lbl = v ? labelOf(v) : null;
+      const lbl = v ? statusLabel(col, v) : null;
       const td = h('td', {
-        class: ['cell', kind ? `k-${kind}` : '', hasNote(v) ? 'has-note' : '', scores[col.id] < 0 ? 'is-abandoned' : ''].filter(Boolean).join(' '),
+        class: ['cell', kind ? `k-${kind}` : '', hasNote(v) ? 'has-note' : '', scores[col.id] < 0 ? 'is-abandoned' : '', !v && deadBefore(data, col.id, date) ? 'is-dead' : ''].filter(Boolean).join(' '),
         tabindex: '0',
         'aria-label': `${col.name}, ${prettyDate(date)}, ${lbl || v || 'empty'}`,
         title: v ? (lbl ? `${v} ${lbl.toLowerCase()}` : v) : '',

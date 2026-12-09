@@ -143,8 +143,9 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 
 .toast { position: fixed; left: 12px; bottom: calc(var(--bar-h, 40px) + 8px); z-index: 30; background: var(--fg); color: var(--bg); padding: 4px 10px; }
 
-/* Heading font: column names and row (date) names */
-.grid th.col, .grid th.date { font-family: var(--heading-font, inherit); font-size: var(--heading-size, inherit); line-height: 1; }
+/* Heading font: the title and the row (date) names. Column labels use the body font. */
+.grid th.date { font-family: var(--heading-font, inherit); font-size: var(--heading-size, inherit); line-height: 1; }
+.grid th.col { line-height: 1; }
 
 .fonts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .font-group { display: grid; gap: 6px; align-content: start; }
@@ -223,3 +224,28 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
   .grid-wrap.is-dragging { cursor: grabbing; }
   .grid-wrap .grid { cursor: auto; }
 }
+
+/* Philosophy types */
+:root { --ok: #e0f3d6; --doubt: #fcd9b0; --revived: #d3f0ef; --rule: #e6ddf8; --practice: #d9e7f8; }
+@media (prefers-color-scheme: dark) {
+  :root { --ok: #33452a; --doubt: #5a3d1c; --revived: #1f4746; --rule: #3a3254; --practice: #243a55; }
+}
+.k-ok { background: var(--ok); }
+.k-doubt { background: var(--doubt); }
+.k-revived { background: var(--revived); }
+/* Rules and practices get a tinted column heading; theories stay plain */
+.grid thead th.col.t-rule { background: var(--rule); }
+.grid thead th.col.t-practice { background: var(--practice); }
+
+/* Type picker in new / edit philosophy: three side-by-side choices */
+.type-picker { display: flex; }
+.type-choice { flex: 1; padding: 6px 0; border-radius: 0; }
+.type-choice + .type-choice { border-left: none; }
+.type-choice[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: bold; }
+.type-choice.t-rule[aria-pressed="false"] { background: var(--rule); }
+.type-choice.t-practice[aria-pressed="false"] { background: var(--practice); }
+@media (hover: none) { .type-choice { min-height: 44px; } }
+/* After 🪦 until 🪽: empty squares are faintly grey */
+:root { --dead-zone: #f1f1f1; }
+@media (prefers-color-scheme: dark) { :root { --dead-zone: #1d1d1d; } }
+.cell.is-dead { background: var(--dead-zone); }

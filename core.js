@@ -3,15 +3,66 @@
 
 export const DEFAULT_SETTINGS = {
   halfLifeDays: 14,
-  statuses: '✅ Kept it\n❌ Broke it\n➖ Skipped / not applicable\n💡 New idea\n🪦 Abandoned',
-  clickCycle: '✅, ❌',
-  abandonMarkers: '🪦, abandoned, dropped',
   emptyMarkers: '-, —',
-  newColumnEntry: '💡',
   daysShown: 14,
-  newestFirst: true,
   autoReorder: true,
 };
+
+// ---------------------------------------------------------------------------
+// Philosophy types: each has its own symbols, plus three every type shares
+// ---------------------------------------------------------------------------
+
+export const NEW = '💡';
+export const DEAD = '🪦';
+export const REVIVED = '🪽';
+
+export const COMMON_STATUSES = [
+  { symbol: NEW, label: 'new' },
+  { symbol: DEAD, label: 'dead' },
+  { symbol: REVIVED, label: 'revived' },
+];
+
+export const TYPES = {
+  rule: [
+    { symbol: '✅', label: 'followed (positive result)' },
+    { symbol: '✔️', label: 'followed (neutral result)' },
+    { symbol: '❌', label: 'violated' },
+  ],
+  practice: [
+    { symbol: '✅', label: 'used' },
+    { symbol: '✖️', label: 'unused (no opportunity)' },
+    { symbol: '❌', label: 'unused (opportunity existed)' },
+  ],
+  theory: [
+    { symbol: '❇️', label: 'resonates' },
+    { symbol: '➖', label: 'stable' },
+    { symbol: '❓', label: 'doubting' },
+  ],
+};
+
+/** A philosophy's type; ones saved before types existed count as rules. */
+export function typeOf(col) {
+  return col && TYPES[col.type] ? col.type : 'rule';
+}
+
+/** Everything the menu offers for this philosophy: its type's symbols, then the shared ones. */
+export function statusesFor(col) {
+  return [...TYPES[typeOf(col)], ...COMMON_STATUSES];
+}
+
+/** What a click cycles through: the type's own three symbols. */
+export function cycleFor(col) {
+  return TYPES[typeOf(col)].map((s) => s.symbol);
+}
+
+/** Compare symbols ignoring the invisible emoji-style marker (✔ vs ✔️). */
+export const sameSymbol = (a, b) => String(a).replace(/️/g, '') === String(b).replace(/️/g, '');
+
+/** The label for a cell's symbol in this philosophy, if it's one of its statuses. */
+export function statusLabel(col, v) {
+  const s = statusesFor(col).find((x) => sameSymbol(x.symbol, firstChar(v)));
+  return s ? s.label : null;
+}
 
 // ---------------------------------------------------------------------------
 // Dates: keys are local calendar days, "YYYY-MM-DD"
@@ -68,26 +119,15 @@ export function parseList(s, lower = true) {
     .filter(Boolean);
 }
 
-/** "✅ Kept it" lines -> [{symbol, label}] */
-export function parseStatuses(s) {
-  return String(s || '')
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .map((l) => {
-      const m = l.match(/^(\S+)\s*(.*)$/);
-      return { symbol: m[1], label: m[2] || m[1] };
-    });
-}
-
 export function isEmptyValue(v, settings) {
   const t = String(v == null ? '' : v).trim().toLowerCase();
-  return t === '' || parseList(settings.emptyMarkers).includes(t);
+  return t === '' || parseList((settings && settings.emptyMarkers) || DEFAULT_SETTINGS.emptyMarkers).includes(t);
 }
 
-export function isAbandonValue(v, settings) {
-  const t = String(v).trim().toLowerCase();
-  return parseList(settings.abandonMarkers).some((m) => t.includes(m));
+/** A cell marking the philosophy dead (🪦; older files may say "abandoned" or "dropped"). */
+export function isAbandonValue(v) {
+  const t = String(v == null ? '' : v).trim().toLowerCase();
+  return t.startsWith(DEAD) || t.includes('abandoned') || t.includes('dropped');
 }
 
 // ---------------------------------------------------------------------------
@@ -104,18 +144,22 @@ export function firstChar(v) {
   return [...t][0];
 }
 
+// Background color of a square, by symbol (the same symbol means the same color in every type).
 const KINDS = {
-  yes: ['✅', '✔', '☑', '👍', '🟢', '✓'],
-  no: ['❌', '✖', '✗', '👎', '🔴', '⛔', '✘'],
-  skip: ['➖', '⏭', '⚪', '⏸', '-'],
-  idea: ['💡', '✨', '❓'],
+  yes: ['✅', '❇', '☑', '👍', '🟢', '✓'], // followed / used / resonates
+  ok: ['✔'], // followed, neutral result
+  no: ['❌', '✗', '👎', '🔴', '⛔', '✘'], // violated / passed up a chance
+  skip: ['✖', '➖', '⏭', '⚪', '⏸', '-'], // no opportunity / stable
+  doubt: ['❓'],
+  idea: ['💡', '✨'],
   dead: ['🪦', '⚰', '💀'],
+  revived: ['🪽'],
 };
 
-/** 'yes' | 'no' | 'skip' | 'idea' | 'dead' | 'other' | '' (empty) */
+/** 'yes' | 'ok' | 'no' | 'skip' | 'doubt' | 'idea' | 'dead' | 'revived' | 'other' | '' (empty) */
 export function statusKind(v, settings) {
   if (isEmptyValue(v, settings)) return '';
-  if (isAbandonValue(v, settings)) return 'dead';
+  if (isAbandonValue(v)) return 'dead';
   const c = firstChar(v).replace(/️/g, '');
   for (const [kind, chars] of Object.entries(KINDS)) if (chars.includes(c)) return kind;
   return 'other';
@@ -215,35 +259,63 @@ export function setCell(d, date, id, value, settings) {
   }
 }
 
-export function nextInCycle(current, settings) {
-  const cycle = parseList(settings.clickCycle, false);
-  if (!cycle.length) return null;
-  if (isEmptyValue(current, settings)) return cycle[0];
+/** The value after one click, cycling through `cycle` (a list of symbols) then empty. */
+export function nextInCycle(current, cycle) {
+  if (!cycle || !cycle.length) return null;
+  if (isEmptyValue(current)) return cycle[0];
   // Split "✅ only half a pill" into the symbol and the note. Anything that doesn't start
   // with a symbol is all note.
   const s = String(current).trim();
-  let head = cycle.find((c) => s === c || s.startsWith(c + ' '));
-  if (head === undefined) {
-    const ch = firstChar(s);
-    head = /[\p{L}\p{N}]/u.test(ch) ? '' : ch;
-  }
+  const ch = firstChar(s);
+  const head = /[\p{L}\p{N}]/u.test(ch) ? '' : ch;
   const note = s.slice(head.length).trim();
   // Symbols that aren't in the cycle (💡, 🪦, …) restart it.
-  const i = cycle.indexOf(head);
+  const i = head ? cycle.findIndex((c) => sameSymbol(c, head)) : -1;
   let next = i === -1 ? cycle[0] : i + 1 < cycle.length ? cycle[i + 1] : '';
   // Never wipe a note by clicking: wrap around instead of going empty.
   if (!next && note) next = cycle[0];
   return note ? `${next} ${note}` : next;
 }
 
-export function addColumn(d, name, settings, today, text) {
+// ---------------------------------------------------------------------------
+// The dead rule: after 🪦, the next entry in that philosophy must be 🪽 (or nothing yet)
+// ---------------------------------------------------------------------------
+
+export const isRevive = (v) => sameSymbol(firstChar(v), REVIVED);
+
+/** This philosophy's entries in date order: [[date, value], …] */
+function columnEntries(d, id) {
+  return Object.keys(d.entries)
+    .filter((k) => d.entries[k] && d.entries[k][id] && !isEmptyValue(d.entries[k][id]))
+    .sort()
+    .map((k) => [k, d.entries[k][id]]);
+}
+
+/** True if the philosophy is dead going into `date` (its last entry before that day is 🪦). */
+export function deadBefore(d, id, date) {
+  const before = columnEntries(d, id).filter(([k]) => k < date);
+  return before.length > 0 && isAbandonValue(before[before.length - 1][1]);
+}
+
+/** The first date where something other than 🪽 follows a 🪦, or null if the rule holds. */
+export function deadRuleBroken(d, id) {
+  let prevDead = false;
+  for (const [k, v] of columnEntries(d, id)) {
+    if (prevDead && !isRevive(v)) return k;
+    prevDead = isAbandonValue(v);
+  }
+  return null;
+}
+
+/** Adds a philosophy of the given type and marks today 💡 (new). */
+export function addColumn(d, name, settings, today, text, type = 'rule') {
   const f = columnFields(d, name, text);
   if (f.error) return f;
-  const col = { id: newId(d), name: f.name, created: today };
+  const col = { id: newId(d), name: f.name, type: TYPES[type] ? type : 'rule', created: today };
   if (f.text) col.text = f.text;
   const at = d.columns.filter((c) => c.pinned).length;
   d.columns.splice(at, 0, col);
-  if (settings.newColumnEntry) setCell(d, today, col.id, settings.newColumnEntry, settings);
+  setCell(d, today, col.id, NEW, settings);
   return { id: col.id };
 }
 
@@ -272,7 +344,7 @@ export function scoreColumns(d, settings, today) {
     const row = d.entries[key] || {};
     for (const id of Object.keys(row)) {
       if (!(id in scores) || isEmptyValue(row[id], settings)) continue;
-      const abandon = isAbandonValue(row[id], settings);
+      const abandon = isAbandonValue(row[id]);
       if (!abandon) scores[id] += Math.pow(0.5, age / halfLife);
       if (!latest[id] || age <= latest[id].age) latest[id] = { age, abandon };
     }

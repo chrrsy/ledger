@@ -40,7 +40,21 @@ After it's installed, the app opens even when the server isn't running. You only
 
 ## Using the grid
 
-- **Click a square** to cycle: empty → ✅ → ❌ → empty.
+- **Click a square** to cycle through its philosophy's three symbols, then empty.
 - **Right-click a square** (press and hold on a touch screen) for every status, a written note, or clear. A square with a note shows a small corner mark. Hover over it to read the note.
-- **Click a philosophy's name** to see its full text, plus edit, pin, abandon and delete.
-- **Square colors** come from the symbol: green ✅, red ❌, grey ➖, yellow 💡, dark grey 🪦. Other symbols get a pale blue.
+- **Click a philosophy's name** to see its full text, plus edit, pin, kill or revive, and delete.
+
+## Philosophy types
+
+Pick one when you add a philosophy (change it later with edit). Rules have a lavender heading and practices a blue one.
+
+| | rule | practice | theory |
+|---|---|---|---|
+| 1 | ✅ followed (positive result) | ✅ used | ❇️ resonates |
+| 2 | ✔️ followed (neutral result) | ✖️ unused (no opportunity) | ➖ stable |
+| 3 | ❌ violated | ❌ unused (opportunity existed) | ❓ doubting |
+
+Every type also has 💡 new (put in automatically when you add one), 🪦 dead and 🪽 revived.
+
+- **Dead:** after 🪦, the next entry must be 🪽. Until then the squares are faint grey, and a click toggles 🪽. A dead philosophy moves to the far right.
+- **Older philosophies** without a type count as rules.
