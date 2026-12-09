@@ -226,11 +226,10 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 }
 
 /* Philosophy types */
-:root { --ok: #e0f3d6; --doubt: #fcd9b0; --revived: #d3f0ef; --rule: #e6ddf8; --practice: #d9e7f8; }
+:root { --doubt: #fcd9b0; --revived: #d3f0ef; --rule: #e6ddf8; --practice: #d9e7f8; }
 @media (prefers-color-scheme: dark) {
-  :root { --ok: #33452a; --doubt: #5a3d1c; --revived: #1f4746; --rule: #3a3254; --practice: #243a55; }
+  :root { --doubt: #5a3d1c; --revived: #1f4746; --rule: #3a3254; --practice: #243a55; }
 }
-.k-ok { background: var(--ok); }
 .k-doubt { background: var(--doubt); }
 .k-revived { background: var(--revived); }
 /* Rules and practices get a tinted column heading; theories stay plain */

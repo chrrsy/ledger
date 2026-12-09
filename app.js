@@ -49,9 +49,6 @@ const sync$ = { state: 'local', message: '', time: 0 };
 const ui = {
   days: settings.daysShown,
   showScores: false,
-  overGrid: false,
-  pendingReorder: false,
-  lastChange: 0,
   today: dateKey(),
   touch: matchMedia('(hover: none)').matches,
   theoriesOpen: false, // the theory drawer under the bar
@@ -324,13 +321,12 @@ function toast(msg) {
 // Data changes
 // ---------------------------------------------------------------------------
 
-/** Any edit: save on this device, re-render, sync soon, and reorder once you move away from the grid. */
-function changed({ reorderLater = true } = {}) {
+/**
+ * Any edit: save on this device, re-render, sync soon.
+ * Columns never move after an edit: they reorder only when the app opens, or with the reorder button.
+ */
+function changed() {
   persistLocal();
-  if (reorderLater) {
-    ui.pendingReorder = true;
-    ui.lastChange = Date.now();
-  }
   render();
   scheduleSync();
 }
@@ -345,18 +341,12 @@ function reorder(doRender) {
   return true;
 }
 
+/** A new day adds a row (no reordering until the app is opened again). */
 function tick() {
   const today = dateKey();
   if (today !== ui.today) {
     ui.today = today;
-    if (settings.autoReorder) reorder(false);
     render();
-    return;
-  }
-  const idle = ui.touch ? 2500 : 1200;
-  if (ui.pendingReorder && !ui.overGrid && !floating && !document.querySelector('.overlay') && Date.now() - ui.lastChange > idle) {
-    ui.pendingReorder = false;
-    if (settings.autoReorder) reorder(true);
   }
 }
 
@@ -430,19 +420,18 @@ function openColumnPopover(th, col) {
           col.type = type;
           if (f.text) col.text = f.text;
           else delete col.text;
-          changed({ reorderLater: false });
+          changed();
         })),
       action(col.pinned ? 'unpin' : 'pin', () => {
         if (col.pinned) delete col.pinned;
         else col.pinned = true;
-        reorder(false);
-        changed({ reorderLater: false });
+        changed();
       }),
       score >= 0 ? action('kill', () => setValue(ui.today, col, DEAD)) : action('revive', () => setValue(ui.today, col, '🪽')),
       action('delete', () =>
         confirmModal(`delete “${col.name}”?`, 'this removes the philosophy and every entry in it.', 'delete', () => {
           deleteColumn(data, col.id);
-          changed({ reorderLater: false });
+          changed();
         }))));
   openFloating(pop, th, { owner: th });
 }
@@ -684,7 +673,7 @@ function openSettings() {
     fontRow,
     fileRow,
     field('half-life (days)', halfLife),
-    h('label', { class: 'check' }, auto, 'reorder automatically'));
+    h('label', { class: 'check' }, auto, 'reorder when opened'));
 
   // Which version this device is running (the offline cache's name, e.g. "v9").
   const version = h('div', { class: 'version' }, 'version …');
@@ -718,7 +707,6 @@ function openSettings() {
           });
           saveSettings();
           applyFont();
-          if (settings.autoReorder) reorder(false);
           render();
         },
       },
@@ -880,7 +868,7 @@ function render() {
     h('h1', null, 'ledger'),
     h('nav', null,
       h('button', { class: 'link', onClick: promptNewPhilosophy }, 'add new philosophy'),
-      h('button', { class: 'link', onClick: () => { ui.pendingReorder = false; if (!reorder(true)) toast('already in order'); } }, 'reorder'),
+      h('button', { class: 'link', onClick: () => { if (!reorder(true)) toast('already in order'); } }, 'reorder'),
       h('button', { class: 'link' + (ui.showScores ? ' is-on' : ''), onClick: () => { ui.showScores = !ui.showScores; render(); } }, 'scores'),
       h('button', { class: 'link', onClick: openSettings }, 'settings')
     ),
@@ -1005,8 +993,6 @@ function render() {
   // The scroll area spans the full width, so the empty space beside the grid scrolls it too.
   const table = h('table', { class: 'grid' }, h('thead', null, headRow), body);
   const wrap = h('div', { class: 'grid-wrap' }, table);
-  table.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') ui.overGrid = true; });
-  table.addEventListener('pointerleave', () => { ui.overGrid = false; });
   dragToScroll(wrap, table);
   loadOlderOnScroll(wrap);
   root.append(wrap);

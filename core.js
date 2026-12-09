@@ -147,16 +147,16 @@ export function firstChar(v) {
 // Background color of a square, by symbol (the same symbol means the same color in every type).
 const KINDS = {
   yes: ['✅', '❇', '☑', '👍', '🟢', '✓'], // followed / used / resonates
-  ok: ['✔'], // followed, neutral result
+
   no: ['❌', '✗', '👎', '🔴', '⛔', '✘'], // violated / passed up a chance
-  skip: ['✖', '➖', '⏭', '⚪', '⏸', '-'], // no opportunity / stable
+  skip: ['✔', '✖', '➖', '⏭', '⚪', '⏸', '-'], // followed with a neutral result / no opportunity / stable
   doubt: ['❓'],
   idea: ['💡', '✨'],
   dead: ['🪦', '⚰', '💀'],
   revived: ['🪽'],
 };
 
-/** 'yes' | 'ok' | 'no' | 'skip' | 'doubt' | 'idea' | 'dead' | 'revived' | 'other' | '' (empty) */
+/** 'yes' | 'no' | 'skip' | 'doubt' | 'idea' | 'dead' | 'revived' | 'other' | '' (empty) */
 export function statusKind(v, settings) {
   if (isEmptyValue(v, settings)) return '';
   if (isAbandonValue(v)) return 'dead';
