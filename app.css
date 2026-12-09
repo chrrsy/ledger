@@ -46,7 +46,7 @@ button.link.is-on { font-weight: bold; }
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 20px;
   background: var(--bg); border-top: 1px solid var(--line);
-  padding: 24px max(12px, env(safe-area-inset-right)) calc(max(10px, env(safe-area-inset-bottom)) + 14px) max(12px, env(safe-area-inset-left));
+  padding: 20px max(12px, env(safe-area-inset-right)) calc(max(10px, env(safe-area-inset-bottom)) + 14px) max(12px, env(safe-area-inset-left));
 }
 h1 { font-size: 1em; margin: 0; }
 nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
@@ -255,11 +255,11 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 .bar { touch-action: none; } /* swipes on the bar work the drawer instead of scrolling */
 .handle {
   position: absolute; top: 0; left: 50%; transform: translateX(-50%);
-  width: 56px; height: 24px; padding: 0; border: none; background: none; cursor: pointer;
+  width: 56px; height: 20px; padding: 0; border: none; background: none; cursor: pointer;
 }
 /* a small chevron: points up while closed (swipe up), down while open (swipe down) */
 .handle::before {
-  content: ""; position: absolute; left: 50%; top: 12px; width: 7px; height: 7px;
+  content: ""; position: absolute; left: 50%; top: 9px; width: 7px; height: 7px;
   border-left: 1.5px solid var(--muted); border-top: 1.5px solid var(--muted);
   transform: translateX(-50%) rotate(45deg); transition: transform 300ms ease;
 }
@@ -280,4 +280,4 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 /* the grid grows and shrinks in step with the drawer */
 #app.drawer-moving { transition: padding-bottom 300ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 .theories { margin-top: -6px; } /* cancel the bar's row gap while closed */
-.bar.is-open .theories { margin-top: 0; }
+.bar.is-open .theories { margin-top: 6px; }
