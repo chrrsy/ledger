@@ -633,6 +633,16 @@ function openSettings() {
     h('label', { class: 'check' }, newest, 'newest day first'),
     h('label', { class: 'check' }, auto, 'reorder automatically'));
 
+  // Which version this device is running (the offline cache's name, e.g. "v9").
+  const version = h('div', { class: 'version' }, 'version …');
+  body.append(version);
+  if ('caches' in window) {
+    caches.keys().then((keys) => {
+      const v = keys.map((k) => (k.match(/-v(\d+)$/) || [])[1]).filter(Boolean).pop();
+      version.textContent = v ? `version ${v}` : 'version: not installed for offline use';
+    });
+  }
+
   const m = openModal({
     title: 'settings',
     body,

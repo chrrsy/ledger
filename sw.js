@@ -1,6 +1,8 @@
 // Offline support: the app's files are cached on first visit, so it opens without a network.
 // Each launch serves the cached copy immediately and refreshes the cache in the background.
-const CACHE = 'habit-ledger-v8';
+// Updates always fetch from the server (cache: 'reload' / 'no-cache'): GitHub Pages lets browsers
+// reuse files for 10 minutes, and a new version must never be filled with old files.
+const CACHE = 'habit-ledger-v9';
 const FILES = [
   './',
   './index.html',
@@ -15,7 +17,7 @@ const FILES = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -34,7 +36,7 @@ self.addEventListener('fetch', (event) => {
     caches.open(CACHE).then(async (cache) => {
       const key = req.mode === 'navigate' ? './index.html' : req;
       const cached = await cache.match(key, { ignoreSearch: true });
-      const refresh = fetch(req)
+      const refresh = fetch(req, { cache: 'no-cache' })
         .then((res) => {
           if (res && res.ok) cache.put(key, res.clone());
           return res;
