@@ -17,7 +17,7 @@
   "file_handlers": [
     {
       "action": "./",
-      "accept": { "application/json": [".habits"] }
+      "accept": { "application/json": [".json"] }
     }
   ]
 }

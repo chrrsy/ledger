@@ -43,7 +43,7 @@ const db = (() => {
 let settings = loadSettings();
 let data = emptyData(); // this device's copy
 let baseText = null; // the file contents as of the last successful sync
-let handle = null; // FileSystemFileHandle of the connected .habits file
+let handle = null; // FileSystemFileHandle of the connected data file (.json)
 let lastModified = 0;
 const sync$ = { state: 'local', message: '', time: 0 };
 const ui = {
@@ -574,7 +574,8 @@ async function useHandle(fh, { fresh } = {}) {
   if (await hasPermission(true)) await sync();
 }
 
-const FILE_TYPES = [{ description: 'ledger', accept: { 'application/json': ['.habits'] } }];
+// Data files are plain JSON.
+const FILE_TYPES = [{ description: "ledger data", accept: { "application/json": [".json"] } }];
 
 async function openExistingFile() {
   try {
@@ -588,7 +589,7 @@ async function openExistingFile() {
 
 async function createNewFile() {
   try {
-    const fh = await window.showSaveFilePicker({ suggestedName: 'ledger.habits', types: FILE_TYPES });
+    const fh = await window.showSaveFilePicker({ suggestedName: "ledger.json", types: FILE_TYPES });
     await useHandle(fh, { fresh: true });
     toast(`Saving to ${fh.name}`);
   } catch (e) {
@@ -606,7 +607,7 @@ async function disconnect() {
 
 function exportCopy() {
   const blob = new Blob([serialize(data)], { type: 'application/json' });
-  const a = h('a', { href: URL.createObjectURL(blob), download: `ledger ${ui.today}.habits` });
+  const a = h('a', { href: URL.createObjectURL(blob), download: `ledger ${ui.today}.json` });
   document.body.append(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -704,7 +705,7 @@ function openSettings() {
       ? ['Syncing with ', h('b', null, handle.name)]
       : canUseFiles ? 'Not connected to a file. Saved in this browser only' : "This browser can't open files. Saved in this browser only"),
     h('div', { class: 'row' },
-      canUseFiles ? h('button', { onClick: () => { m.close(); openExistingFile(); } }, handle ? 'switch file...' : 'open .habits file...') : null,
+      canUseFiles ? h('button', { onClick: () => { m.close(); openExistingFile(); } }, handle ? 'switch file...' : "open data file...") : null,
       canUseFiles && !handle ? h('button', { onClick: () => { m.close(); createNewFile(); } }, 'create new file...') : null,
       handle ? h('button', { onClick: () => { m.close(); disconnect(); } }, 'disconnect') : null,
       h('button', { onClick: exportCopy }, 'download a copy')));
@@ -961,7 +962,7 @@ function render() {
     root.append(
       h('p', { class: 'notice' },
         'Saved in this browser only. ',
-        h('button', { class: 'link', onClick: openExistingFile }, 'open your .habits file'),
+        h('button', { class: 'link', onClick: openExistingFile }, "open your data file"),
         ' to sync with Obsidian, or ',
         h('button', { class: 'link', onClick: () => { localStorage.setItem('habit-ledger-hide-connect', '1'); render(); } }, 'hide this')));
   }
@@ -1090,7 +1091,7 @@ async function start() {
   addEventListener('focus', () => poll());
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') poll(); });
 
-  // Opening a .habits file with the installed app (Edge/Chrome "Open with").
+  // Opening a data file (.json) with the installed app (Edge/Chrome "Open with").
   if ('launchQueue' in window) {
     window.launchQueue.setConsumer((params) => {
       if (params.files && params.files.length) useHandle(params.files[0], { fresh: true });

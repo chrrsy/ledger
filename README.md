@@ -1,6 +1,6 @@
 # ledger (web app)
 
-A minimal grid for the philosophies you are trying out, one square per day. It is a standalone version of the Habit Ledger Obsidian plugin. It reads and writes the same `.habits` file, opens without a network, and can be installed as an app.
+A minimal grid for the philosophies you are trying out, one square per day. It is a standalone version of the Habit Ledger Obsidian plugin. It keeps its data in a plain `.json` file, opens without a network, and can be installed as an app.
 
 ## Try it on your PC (Edge or Chrome)
 
@@ -11,7 +11,7 @@ A minimal grid for the philosophies you are trying out, one square per day. It i
    ```
 
 2. Open http://localhost:8080 in Edge.
-3. Click **open your .habits file** and choose `self-help system\Habit Log.habits` in your vault. When Edge asks, allow editing. Choose **Allow on every visit** if it offers that option, so it won't ask again.
+3. Click **open your data file** and choose your ledger `.json` file. When Edge asks, allow editing. Choose **Allow on every visit** if it offers that option, so it won't ask again.
 4. Optional: install it as an app. In Edge's address bar, click the **App available / Install** icon, or go to **⋯ → Apps → Install ledger**.
 
 After it's installed, the app opens even when the server isn't running. You only need the server again to get a newer version. Updates show up on the second launch after a change.
@@ -36,7 +36,7 @@ After it's installed, the app opens even when the server isn't running. You only
 ## Not done yet
 
 - **iPhone sync.** Safari can't open files directly. Syncing there needs a Microsoft (OneDrive) sign-in and the app hosted on an HTTPS site such as GitHub Pages.
-- **OneDrive conflict copies.** Copies like `Habit Log-MyPC.habits` aren't merged back in automatically yet.
+- **OneDrive conflict copies.** Copies like `ledger-MyPC.json` aren't merged back in automatically yet.
 
 ## Using the grid
 

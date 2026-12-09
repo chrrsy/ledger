@@ -1,5 +1,4 @@
 // Habit Ledger core logic: data model, scoring, ordering, merging.
-// Shared by the web app; mirrors the Obsidian plugin so both read and write the same .habits files.
 
 export const DEFAULT_SETTINGS = {
   halfLifeDays: 14,
