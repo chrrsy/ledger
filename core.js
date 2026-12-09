@@ -1,0 +1,367 @@
+// Habit Ledger core logic: data model, scoring, ordering, merging.
+// Shared by the web app; mirrors the Obsidian plugin so both read and write the same .habits files.
+
+export const DEFAULT_SETTINGS = {
+  halfLifeDays: 14,
+  statuses: '✅ Kept it\n❌ Broke it\n➖ Skipped / not applicable\n💡 New idea\n🪦 Abandoned',
+  clickCycle: '✅, ❌',
+  abandonMarkers: '🪦, abandoned, dropped',
+  emptyMarkers: '-, —',
+  newColumnEntry: '💡',
+  daysShown: 14,
+  newestFirst: true,
+  autoReorder: true,
+};
+
+// ---------------------------------------------------------------------------
+// Dates: keys are local calendar days, "YYYY-MM-DD"
+// ---------------------------------------------------------------------------
+
+const pad = (n) => String(n).padStart(2, '0');
+
+export function dateKey(d = new Date()) {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export function parseKey(k) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(k));
+  if (!m) return null;
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  return dateKey(d) === k ? d : null;
+}
+
+/** Whole days from `from` to `to` (both date keys). */
+export function daysBetween(from, to) {
+  const a = parseKey(from);
+  const b = parseKey(to);
+  if (!a || !b) return NaN;
+  return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 864e5);
+}
+
+export function addDays(key, n) {
+  const d = parseKey(key);
+  d.setDate(d.getDate() + n);
+  return dateKey(d);
+}
+
+export function prettyDate(key) {
+  const d = parseKey(key);
+  if (!d) return key;
+  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/** Compact grid label, e.g. "w 9" (weekday initial + day of month). */
+export function shortDate(key) {
+  const d = parseKey(key);
+  if (!d) return key;
+  return `${d.toLocaleDateString('en-US', { weekday: 'short' }).slice(0, 2).toLowerCase()} ${d.getDate()}`;
+}
+
+// ---------------------------------------------------------------------------
+// Settings helpers
+// ---------------------------------------------------------------------------
+
+export function parseList(s, lower = true) {
+  return String(s || '')
+    .split(',')
+    .map((x) => (lower ? x.trim().toLowerCase() : x.trim()))
+    .filter(Boolean);
+}
+
+/** "✅ Kept it" lines -> [{symbol, label}] */
+export function parseStatuses(s) {
+  return String(s || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      const m = l.match(/^(\S+)\s*(.*)$/);
+      return { symbol: m[1], label: m[2] || m[1] };
+    });
+}
+
+export function isEmptyValue(v, settings) {
+  const t = String(v == null ? '' : v).trim().toLowerCase();
+  return t === '' || parseList(settings.emptyMarkers).includes(t);
+}
+
+export function isAbandonValue(v, settings) {
+  const t = String(v).trim().toLowerCase();
+  return parseList(settings.abandonMarkers).some((m) => t.includes(m));
+}
+
+// ---------------------------------------------------------------------------
+// Cell display: one character, colored by what kind of status it is
+// ---------------------------------------------------------------------------
+
+const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+
+/** First visible character (whole emoji, not half of one). */
+export function firstChar(v) {
+  const t = String(v == null ? '' : v).trim();
+  if (!t) return '';
+  if (segmenter) for (const s of segmenter.segment(t)) return s.segment;
+  return [...t][0];
+}
+
+const KINDS = {
+  yes: ['✅', '✔', '☑', '👍', '🟢', '✓'],
+  no: ['❌', '✖', '✗', '👎', '🔴', '⛔', '✘'],
+  skip: ['➖', '⏭', '⚪', '⏸', '-'],
+  idea: ['💡', '✨', '❓'],
+  dead: ['🪦', '⚰', '💀'],
+};
+
+/** 'yes' | 'no' | 'skip' | 'idea' | 'dead' | 'other' | '' (empty) */
+export function statusKind(v, settings) {
+  if (isEmptyValue(v, settings)) return '';
+  if (isAbandonValue(v, settings)) return 'dead';
+  const c = firstChar(v).replace(/️/g, '');
+  for (const [kind, chars] of Object.entries(KINDS)) if (chars.includes(c)) return kind;
+  return 'other';
+}
+
+/** True when the cell holds more than its symbol (a written note). */
+export function hasNote(v) {
+  const t = String(v == null ? '' : v).trim();
+  return !!t && t !== firstChar(t);
+}
+
+// ---------------------------------------------------------------------------
+// File format
+// ---------------------------------------------------------------------------
+
+export function emptyData() {
+  return { version: 1, columns: [], entries: {} };
+}
+
+export function parseData(text) {
+  if (!String(text || '').trim()) return emptyData();
+  const d = JSON.parse(text);
+  if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('expected a JSON object');
+  const columns = Array.isArray(d.columns) ? d.columns.filter((c) => c && c.id) : [];
+  columns.forEach((c) => { c.name = String(c.name == null ? '' : c.name); });
+  const entries = d.entries && typeof d.entries === 'object' && !Array.isArray(d.entries) ? d.entries : {};
+  return Object.assign({}, d, { version: 1, columns, entries });
+}
+
+/** JSON with one line per column and per day (same layout as the Obsidian plugin). */
+export function serialize(d) {
+  const cols = d.columns.map((c) => '    ' + JSON.stringify(c));
+  const days = Object.keys(d.entries)
+    .filter((k) => d.entries[k] && Object.keys(d.entries[k]).length)
+    .sort()
+    .reverse()
+    .map((k) => `    ${JSON.stringify(k)}: ${JSON.stringify(d.entries[k])}`);
+  const block = (open, items, close) => (items.length ? `${open}\n${items.join(',\n')}\n  ${close}` : `${open}${close}`);
+  const extra = Object.keys(d)
+    .filter((k) => !['version', 'columns', 'entries'].includes(k))
+    .map((k) => `  ${JSON.stringify(k)}: ${JSON.stringify(d[k])},\n`)
+    .join('');
+  return `{\n  "version": 1,\n${extra}  "columns": ${block('[', cols, ']')},\n  "entries": ${block('{', days, '}')}\n}\n`;
+}
+
+export function clone(d) {
+  return JSON.parse(JSON.stringify(d));
+}
+
+// ---------------------------------------------------------------------------
+// Columns and cells
+// ---------------------------------------------------------------------------
+
+export function newId(d) {
+  let id;
+  do id = 'c' + Math.random().toString(36).slice(2, 8);
+  while (d.columns.some((c) => c.id === id));
+  return id;
+}
+
+export function nicknameFrom(text) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  let out = '';
+  for (const w of words) {
+    const next = out ? `${out} ${w}` : w;
+    if (out && (next.length > 24 || next.split(' ').length > 4)) break;
+    out = next;
+  }
+  return out.length > 28 ? out.slice(0, 27) + '…' : out;
+}
+
+export function fullText(col) {
+  return (col.text && col.text.trim()) || col.name;
+}
+
+export function columnFields(d, nickname, text, except) {
+  const t = String(text || '').trim();
+  const name = String(nickname || '').trim() || nicknameFrom(t);
+  if (!name) return { error: 'empty' };
+  if (d.columns.some((c) => c !== except && c.name.trim().toLowerCase() === name.toLowerCase())) return { error: 'duplicate' };
+  return { name, text: t && t !== name ? t : '' };
+}
+
+export function getCell(d, date, id) {
+  return (d.entries[date] && d.entries[date][id]) || '';
+}
+
+export function setCell(d, date, id, value, settings) {
+  const v = String(value == null ? '' : value).replace(/\s*\n\s*/g, ' ').trim();
+  if (isEmptyValue(v, settings)) {
+    if (d.entries[date]) {
+      delete d.entries[date][id];
+      if (!Object.keys(d.entries[date]).length) delete d.entries[date];
+    }
+  } else {
+    (d.entries[date] = d.entries[date] || {})[id] = v;
+  }
+}
+
+export function nextInCycle(current, settings) {
+  const cycle = parseList(settings.clickCycle, false);
+  if (!cycle.length) return null;
+  if (isEmptyValue(current, settings)) return cycle[0];
+  // Split "✅ only half a pill" into the symbol and the note. Anything that doesn't start
+  // with a symbol is all note.
+  const s = String(current).trim();
+  let head = cycle.find((c) => s === c || s.startsWith(c + ' '));
+  if (head === undefined) {
+    const ch = firstChar(s);
+    head = /[\p{L}\p{N}]/u.test(ch) ? '' : ch;
+  }
+  const note = s.slice(head.length).trim();
+  // Symbols that aren't in the cycle (💡, 🪦, …) restart it.
+  const i = cycle.indexOf(head);
+  let next = i === -1 ? cycle[0] : i + 1 < cycle.length ? cycle[i + 1] : '';
+  // Never wipe a note by clicking: wrap around instead of going empty.
+  if (!next && note) next = cycle[0];
+  return note ? `${next} ${note}` : next;
+}
+
+export function addColumn(d, name, settings, today, text) {
+  const f = columnFields(d, name, text);
+  if (f.error) return f;
+  const col = { id: newId(d), name: f.name, created: today };
+  if (f.text) col.text = f.text;
+  const at = d.columns.filter((c) => c.pinned).length;
+  d.columns.splice(at, 0, col);
+  if (settings.newColumnEntry) setCell(d, today, col.id, settings.newColumnEntry, settings);
+  return { id: col.id };
+}
+
+export function deleteColumn(d, id) {
+  d.columns = d.columns.filter((c) => c.id !== id);
+  for (const k of Object.keys(d.entries)) {
+    delete d.entries[k][id];
+    if (!Object.keys(d.entries[k]).length) delete d.entries[k];
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scoring and ordering
+// ---------------------------------------------------------------------------
+
+/** Each entry adds 0.5^(days ago / half-life); a column whose latest entry is an abandon marker scores -1. */
+export function scoreColumns(d, settings, today) {
+  const halfLife = Math.max(0.5, Number(settings.halfLifeDays) || 14);
+  const scores = {};
+  const latest = {};
+  d.columns.forEach((c) => { scores[c.id] = 0; });
+  for (const key of Object.keys(d.entries)) {
+    const ago = daysBetween(key, today);
+    if (Number.isNaN(ago)) continue;
+    const age = Math.max(0, ago);
+    const row = d.entries[key] || {};
+    for (const id of Object.keys(row)) {
+      if (!(id in scores) || isEmptyValue(row[id], settings)) continue;
+      const abandon = isAbandonValue(row[id], settings);
+      if (!abandon) scores[id] += Math.pow(0.5, age / halfLife);
+      if (!latest[id] || age <= latest[id].age) latest[id] = { age, abandon };
+    }
+  }
+  for (const id of Object.keys(latest)) if (latest[id].abandon) scores[id] = -1;
+  return scores;
+}
+
+export function reorderColumns(d, settings, today) {
+  const scores = scoreColumns(d, settings, today);
+  const idx = new Map(d.columns.map((c, i) => [c.id, i]));
+  const pinned = d.columns.filter((c) => c.pinned);
+  const rest = d.columns
+    .filter((c) => !c.pinned)
+    .sort((a, b) => {
+      const diff = scores[b.id] - scores[a.id];
+      return Math.abs(diff) < 1e-9 ? idx.get(a.id) - idx.get(b.id) : diff;
+    });
+  return [...pinned, ...rest];
+}
+
+export function sameOrder(a, b) {
+  return a.length === b.length && a.every((c, i) => c.id === b[i].id);
+}
+
+// ---------------------------------------------------------------------------
+// Three-way merge: combine this device's copy with the file, given the last synced version
+// ---------------------------------------------------------------------------
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Whatever changed on one side since `base` is kept. If both sides changed the
+ * same thing differently, `local` (this device) wins. Nothing that only one
+ * side touched is ever lost.
+ */
+export function merge3(base, local, remote) {
+  base = base || emptyData();
+  const bCols = new Map(base.columns.map((c) => [c.id, c]));
+  const lCols = new Map(local.columns.map((c) => [c.id, c]));
+  const rCols = new Map(remote.columns.map((c) => [c.id, c]));
+
+  // Columns: merge each field; a deletion sticks unless the other side edited the column.
+  const columns = new Map();
+  const deleted = new Set();
+  for (const id of new Set([...bCols.keys(), ...lCols.keys(), ...rCols.keys()])) {
+    const b = bCols.get(id);
+    const l = lCols.get(id);
+    const r = rCols.get(id);
+    if (b && !l && (!r || same(r, b))) { deleted.add(id); continue; }
+    if (b && !r && (!l || same(l, b))) { deleted.add(id); continue; }
+    if (!l || !r) { columns.set(id, clone(l || r)); continue; }
+    const out = {};
+    for (const k of new Set([...Object.keys(b || {}), ...Object.keys(l), ...Object.keys(r)])) {
+      const bv = b ? b[k] : undefined;
+      const v = !same(l[k], bv) ? l[k] : r[k];
+      if (v !== undefined) out[k] = v;
+    }
+    columns.set(id, out);
+  }
+
+  // Order: take the side that reordered (local wins ties), then add anything missing.
+  const ids = (d) => d.columns.map((c) => c.id);
+  const orderSrc = !same(ids(local), ids(base)) ? ids(local) : ids(remote);
+  const order = orderSrc.filter((id) => columns.has(id));
+  for (const id of [...ids(remote), ...ids(local)]) if (columns.has(id) && !order.includes(id)) order.push(id);
+
+  // Cells
+  const entries = {};
+  const dates = new Set([...Object.keys(base.entries), ...Object.keys(local.entries), ...Object.keys(remote.entries)]);
+  for (const date of dates) {
+    const b = base.entries[date] || {};
+    const l = local.entries[date] || {};
+    const r = remote.entries[date] || {};
+    for (const id of new Set([...Object.keys(b), ...Object.keys(l), ...Object.keys(r)])) {
+      if (deleted.has(id) || !columns.has(id)) continue;
+      const v = (l[id] || '') !== (b[id] || '') ? l[id] : r[id];
+      if (v) (entries[date] = entries[date] || {})[id] = v;
+    }
+  }
+
+  // Other top-level keys
+  const extra = {};
+  const skip = ['version', 'columns', 'entries'];
+  for (const k of new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)])) {
+    if (skip.includes(k)) continue;
+    const v = !same(local[k], base[k]) ? local[k] : remote[k];
+    if (v !== undefined) extra[k] = v;
+  }
+
+  return Object.assign({ version: 1 }, extra, { columns: order.map((id) => columns.get(id)), entries });
+}

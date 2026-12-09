@@ -1,0 +1,891 @@
+// ledger: UI, on-device storage, and file sync.
+import {
+  DEFAULT_SETTINGS, dateKey, addDays, prettyDate, shortDate, parseStatuses, isAbandonValue, emptyData, parseData,
+  serialize, fullText, columnFields, getCell, setCell, nextInCycle, addColumn, deleteColumn, scoreColumns,
+  reorderColumns, sameOrder, merge3, firstChar, statusKind, hasNote,
+} from './core.js';
+
+// ---------------------------------------------------------------------------
+// Storage (IndexedDB key/value; it can also hold the file handle)
+// ---------------------------------------------------------------------------
+
+const db = (() => {
+  let opening;
+  const open = () =>
+    opening ||
+    (opening = new Promise((resolve, reject) => {
+      const r = indexedDB.open('habit-ledger', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    }));
+  const run = async (mode, fn) => {
+    const d = await open();
+    return new Promise((resolve, reject) => {
+      const req = fn(d.transaction('kv', mode).objectStore('kv'));
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  };
+  return {
+    get: (k) => run('readonly', (s) => s.get(k)),
+    set: (k, v) => run('readwrite', (s) => s.put(v, k)),
+    del: (k) => run('readwrite', (s) => s.delete(k)),
+  };
+})();
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+
+let settings = loadSettings();
+let data = emptyData(); // this device's copy
+let baseText = null; // the file contents as of the last successful sync
+let handle = null; // FileSystemFileHandle of the connected .habits file
+let lastModified = 0;
+const sync$ = { state: 'local', message: '', time: 0 };
+const ui = {
+  days: settings.daysShown,
+  showScores: false,
+  overGrid: false,
+  pendingReorder: false,
+  lastChange: 0,
+  today: dateKey(),
+  touch: matchMedia('(hover: none)').matches,
+};
+const canUseFiles = 'showOpenFilePicker' in window;
+
+// Fonts that ship with Windows and/or iOS, so nothing has to download (works offline).
+const FONTS = [
+  ['mono', 'mono (cascadia / menlo)', 'ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace'],
+  ['courier', 'courier', '"Courier New", Courier, monospace'],
+  ['lucida', 'lucida console', '"Lucida Console", Monaco, monospace'],
+  ['system', 'system sans (segoe / sf)', 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'],
+  ['verdana', 'verdana', 'Verdana, Geneva, sans-serif'],
+  ['bahnschrift', 'bahnschrift (narrow)', 'Bahnschrift, "DIN Alternate", "Arial Narrow", sans-serif'],
+  ['georgia', 'georgia', 'Georgia, serif'],
+  ['times', 'times', '"Times New Roman", Times, serif'],
+  ['palatino', 'palatino', '"Palatino Linotype", Palatino, "Book Antiqua", serif'],
+  ['hand', 'handwritten', '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive'],
+  ['file', 'font file', '"ledger file font", ui-monospace, monospace'],
+  ['custom', 'custom…', null],
+];
+
+// A font file you loaded yourself (e.g. SimSun.ttf). It stays on this device only, in IndexedDB.
+let fileFont = null; // { name, size, face }
+async function useFontFile(rec) {
+  if (fileFont) document.fonts.delete(fileFont.face);
+  fileFont = null;
+  if (!rec) return;
+  const face = new FontFace('ledger file font', rec.bytes);
+  await face.load(); // throws if it isn't a font this browser can read
+  document.fonts.add(face);
+  fileFont = { name: rec.name, size: rec.bytes.byteLength, face };
+}
+const fontLabel = (id, label) =>
+  id === 'file' ? (fileFont ? `font file: ${fileFont.name}` : 'font file (none loaded)') : label;
+
+function fontStack(id, custom) {
+  if (id === 'custom') return custom ? `"${custom.replace(/"/g, '')}", ui-monospace, monospace` : FONTS[0][2];
+  return (FONTS.find((f) => f[0] === id) || FONTS[0])[2];
+}
+
+/**
+ * Body font: everything except the grid's labels.
+ * Heading font: column names and row (date) names; "same" follows the body font.
+ */
+function applyFont(s = settings) {
+  const root = document.documentElement.style;
+  const body = fontStack(s.font, s.customFont);
+  const bodySize = Number(s.fontSize) || 14;
+  root.setProperty('--font', body);
+  root.setProperty('--font-size', `${bodySize}px`);
+  root.setProperty('--heading-font', s.headingFont === 'same' ? body : fontStack(s.headingFont, s.headingCustomFont));
+  root.setProperty('--heading-size', `${Number(s.headingFontSize) || bodySize}px`);
+}
+
+function loadSettings() {
+  const defaults = Object.assign({}, DEFAULT_SETTINGS, {
+    font: 'mono', customFont: '', fontSize: 14,
+    headingFont: 'same', headingCustomFont: '', headingFontSize: 14,
+  });
+  try {
+    return Object.assign(defaults, JSON.parse(localStorage.getItem('habit-ledger-settings') || '{}'));
+  } catch {
+    return defaults;
+  }
+}
+function saveSettings() {
+  localStorage.setItem('habit-ledger-settings', JSON.stringify(settings));
+}
+
+async function persistLocal() {
+  await db.set('local', serialize(data));
+}
+
+// ---------------------------------------------------------------------------
+// DOM helpers
+// ---------------------------------------------------------------------------
+
+function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) {
+    if (c == null || c === false) continue;
+    el.append(c.nodeType ? c : String(c));
+  }
+  return el;
+}
+
+// --- one menu/popover at a time ---------------------------------------------
+
+let floating = null;
+function closeFloating() {
+  if (floating) {
+    const f = floating;
+    floating = null;
+    f.cleanup();
+  }
+}
+
+function openFloating(el, anchor, { owner } = {}) {
+  closeFloating();
+  document.body.append(el);
+  const r = anchor.getBoundingClientRect();
+  const w = el.offsetWidth;
+  const hgt = el.offsetHeight;
+  let top = r.bottom + 2;
+  if (top + hgt > innerHeight - 4 && r.top - hgt - 2 > 4) top = r.top - hgt - 2;
+  el.style.left = `${Math.max(4, Math.min(r.left, innerWidth - w - 4))}px`;
+  el.style.top = `${Math.max(4, Math.min(top, innerHeight - hgt - 4))}px`;
+
+  const onDown = (e) => { if (!el.contains(e.target) && !(owner && owner.contains(e.target))) closeFloating(); };
+  const onKey = (e) => { if (e.key === 'Escape') closeFloating(); };
+  const onScroll = (e) => { if (!el.contains(e.target)) closeFloating(); };
+  document.addEventListener('pointerdown', onDown, true);
+  document.addEventListener('keydown', onKey, true);
+  window.addEventListener('scroll', onScroll, true);
+  window.addEventListener('resize', closeFloating);
+  if (owner) owner.classList.add('is-open');
+  floating = {
+    el,
+    owner,
+    cleanup() {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', closeFloating);
+      if (owner) owner.classList.remove('is-open');
+      el.remove();
+    },
+  };
+  const first = el.querySelector('button');
+  if (first && !ui.touch) first.focus({ preventScroll: true });
+}
+
+/** items: {label, checked, onClick} or 'sep' */
+function openMenu(anchor, items) {
+  const menu = h('div', { class: 'menu', role: 'menu' });
+  for (const it of items) {
+    if (it === 'sep') { menu.append(h('hr')); continue; }
+    menu.append(h('button', { role: 'menuitem', class: it.checked ? 'is-checked' : '', onClick: () => { closeFloating(); it.onClick(); } }, it.label));
+  }
+  menu.addEventListener('keydown', (e) => {
+    const btns = [...menu.querySelectorAll('button')];
+    const i = btns.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); btns[(i + 1) % btns.length].focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); btns[(i - 1 + btns.length) % btns.length].focus(); }
+  });
+  openFloating(menu, anchor);
+}
+
+// --- dialogs -------------------------------------------------------------------
+
+function openModal({ title, body, actions, onDismiss }) {
+  closeFloating();
+  const overlay = h('div', { class: 'overlay' });
+  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey, true); };
+  const dismiss = () => { close(); if (onDismiss) onDismiss(); }; // Escape or click outside
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); dismiss(); } };
+  const buttons = (actions || []).map((a) => h('button', { onClick: () => { if (a.onClick() !== false) close(); } }, a.label));
+  const dialog = h('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+    h('div', { class: 'dialog-title' }, title),
+    h('div', null, body),
+    buttons.length ? h('div', { class: 'dialog-actions' }, buttons) : null);
+  overlay.append(dialog);
+  overlay.addEventListener('pointerdown', (e) => { if (e.target === overlay) dismiss(); });
+  document.addEventListener('keydown', onKey, true);
+  document.body.append(overlay);
+  const focusable = dialog.querySelector('textarea, input');
+  if (focusable) setTimeout(() => focusable.focus(), 0);
+  return { close, dialog, buttons };
+}
+
+function confirmModal(title, text, cta, onConfirm) {
+  openModal({ title, body: h('p', null, text), actions: [{ label: 'cancel', onClick: () => {} }, { label: cta, onClick: onConfirm }] });
+}
+
+function textModal({ title, value = '', placeholder = '' }, onSubmit) {
+  const input = h('input', { type: 'text', placeholder, value });
+  const m = openModal({ title, body: input, actions: [{ label: 'save', onClick: () => onSubmit(input.value) }] });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); m.buttons[0].click(); } });
+  setTimeout(() => input.select(), 0);
+}
+
+function philosophyModal({ title, text = '', nickname = '', cta = 'save' }, onSubmit) {
+  const textEl = h('textarea', { rows: '3', placeholder: 'e.g. take my pill 1–1.5 hours before i plan to wake up' });
+  textEl.value = text;
+  const nickEl = h('input', { type: 'text' });
+  nickEl.value = nickname;
+  let touched = !!nickname;
+  const suggest = () => { nickEl.placeholder = columnFields(emptyData(), '', textEl.value).name || 'e.g. early pill'; };
+  suggest();
+  textEl.addEventListener('input', suggest);
+  nickEl.addEventListener('input', () => { touched = true; });
+  const body = h('div', { class: 'form' },
+    h('label', null, 'philosophy', textEl),
+    h('label', null, 'nickname (column label)', nickEl));
+  const m = openModal({ title, body, actions: [{ label: cta, onClick: () => onSubmit({ text: textEl.value, nickname: touched ? nickEl.value : '' }) }] });
+  for (const el of [textEl, nickEl]) {
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); m.buttons[0].click(); } });
+  }
+  setTimeout(() => (text ? nickEl : textEl).focus(), 0);
+}
+
+let toastTimer;
+function toast(msg) {
+  let t = document.querySelector('.toast');
+  if (!t) document.body.append((t = h('div', { class: 'toast', role: 'status' })));
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+}
+
+// ---------------------------------------------------------------------------
+// Data changes
+// ---------------------------------------------------------------------------
+
+/** Any edit: save on this device, re-render, sync soon, and reorder once you move away from the grid. */
+function changed({ reorderLater = true } = {}) {
+  persistLocal();
+  if (reorderLater) {
+    ui.pendingReorder = true;
+    ui.lastChange = Date.now();
+  }
+  render();
+  scheduleSync();
+}
+
+function reorder(doRender) {
+  const after = reorderColumns(data, settings, ui.today);
+  if (sameOrder(data.columns, after)) return false;
+  data.columns = after;
+  persistLocal();
+  scheduleSync();
+  if (doRender) render();
+  return true;
+}
+
+function tick() {
+  const today = dateKey();
+  if (today !== ui.today) {
+    ui.today = today;
+    if (settings.autoReorder) reorder(false);
+    render();
+    return;
+  }
+  const idle = ui.touch ? 2500 : 1200;
+  if (ui.pendingReorder && !ui.overGrid && !floating && !document.querySelector('.overlay') && Date.now() - ui.lastChange > idle) {
+    ui.pendingReorder = false;
+    if (settings.autoReorder) reorder(true);
+  }
+}
+
+function setValue(date, col, value) {
+  setCell(data, date, col.id, value, settings);
+  changed();
+}
+
+function promptNewPhilosophy() {
+  philosophyModal({ title: 'new philosophy', cta: 'add' }, ({ text, nickname }) => {
+    const res = addColumn(data, nickname, settings, ui.today, text);
+    if (res.error === 'duplicate') { toast('there’s already a philosophy with that nickname'); return; }
+    if (res.error) return;
+    changed();
+  });
+}
+
+function openCellMenu(anchor, date, col) {
+  const cur = getCell(data, date, col.id).trim();
+  const items = parseStatuses(settings.statuses).map((s) => ({
+    label: `${s.symbol} ${s.label.toLowerCase()}`,
+    checked: cur === s.symbol,
+    onClick: () => setValue(date, col, s.symbol),
+  }));
+  items.push('sep', {
+    label: hasNote(cur) ? 'edit note…' : 'write a note…',
+    onClick: () => textModal({ title: `${col.name} · ${prettyDate(date).toLowerCase()}`, placeholder: 'e.g. ✅ only 10 minutes', value: cur }, (v) => setValue(date, col, v)),
+  });
+  if (cur) items.push({ label: 'clear', onClick: () => setValue(date, col, '') });
+  openMenu(anchor, items);
+}
+
+function onCellClick(cell, date, col) {
+  const next = nextInCycle(getCell(data, date, col.id), settings);
+  if (next === null) return openCellMenu(cell, date, col); // only when the click cycle is empty
+  setValue(date, col, next);
+}
+
+function openColumnPopover(th, col) {
+  if (floating && floating.owner === th) return closeFloating();
+  const score = scoreColumns(data, settings, ui.today)[col.id];
+  const meta = [];
+  if (col.created) meta.push(`added ${prettyDate(col.created).toLowerCase()}`);
+  meta.push(score < 0 ? 'abandoned' : `activity ${score.toFixed(2)}`);
+  const action = (label, fn) => h('button', { onClick: () => { closeFloating(); fn(); } }, label);
+  const abandon = parseStatuses(settings.statuses).find((s) => isAbandonValue(s.symbol, settings));
+  const pop = h('div', { class: 'popover', role: 'dialog', 'aria-label': col.name },
+    h('div', { class: 'popover-name' }, col.name),
+    h('div', { class: 'popover-text' }, fullText(col)),
+    h('div', { class: 'popover-meta' }, meta.join(' · ')),
+    h('div', { class: 'popover-actions' },
+      action('edit', () =>
+        philosophyModal({ title: 'edit philosophy', text: fullText(col), nickname: col.name }, ({ text, nickname }) => {
+          const f = columnFields(data, nickname || col.name, text, col);
+          if (f.error === 'duplicate') { toast('there’s already a philosophy with that nickname'); return; }
+          if (f.error) return;
+          col.name = f.name;
+          if (f.text) col.text = f.text;
+          else delete col.text;
+          changed({ reorderLater: false });
+        })),
+      action(col.pinned ? 'unpin' : 'pin', () => {
+        if (col.pinned) delete col.pinned;
+        else col.pinned = true;
+        reorder(false);
+        changed({ reorderLater: false });
+      }),
+      abandon && score >= 0 ? action('abandon', () => setValue(ui.today, col, abandon.symbol)) : null,
+      action('delete', () =>
+        confirmModal(`delete “${col.name}”?`, 'this removes the philosophy and every entry in it.', 'delete', () => {
+          deleteColumn(data, col.id);
+          changed({ reorderLater: false });
+        }))));
+  openFloating(pop, th, { owner: th });
+}
+
+// ---------------------------------------------------------------------------
+// File sync (File System Access API: Edge/Chrome on desktop)
+// ---------------------------------------------------------------------------
+
+let syncing = false;
+let syncAgain = false;
+let syncTimer;
+
+function setSync(state, message = '') {
+  sync$.state = state;
+  sync$.message = message;
+  if (state === 'synced') sync$.time = Date.now();
+  renderSync();
+}
+
+function scheduleSync(delay = 700) {
+  if (!handle) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => sync(), delay);
+}
+
+async function hasPermission(interactive) {
+  if (!handle) return false;
+  const opts = { mode: 'readwrite' };
+  if ((await handle.queryPermission(opts)) === 'granted') return true;
+  if (interactive && (await handle.requestPermission(opts)) === 'granted') return true;
+  setSync('permission');
+  return false;
+}
+
+async function sync() {
+  if (!handle) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true;
+  try {
+    if (!(await hasPermission(false))) return;
+    setSync('syncing');
+    const file = await handle.getFile();
+    const text = await file.text();
+    let remote;
+    try {
+      remote = parseData(text);
+    } catch (e) {
+      setSync('error', `${handle.name} isn't valid JSON, so it wasn't changed. fix it in another editor.`);
+      return;
+    }
+    const base = baseText ? parseData(baseText) : null;
+    const merged = merge3(base, data, remote);
+    const out = serialize(merged);
+    if (out !== serialize(remote)) {
+      const w = await handle.createWritable();
+      await w.write(out);
+      await w.close();
+    }
+    lastModified = (await handle.getFile()).lastModified;
+    const changedHere = out !== serialize(data);
+    data = merged;
+    baseText = out;
+    await Promise.all([persistLocal(), db.set('base', baseText)]);
+    setSync('synced');
+    if (changedHere) render();
+  } catch (e) {
+    if (e && e.name === 'NotFoundError') setSync('error', `${handle.name} was moved or deleted. open it again in settings.`);
+    else if (e && e.name === 'NotAllowedError') setSync('permission');
+    else setSync('error', (e && e.message) || String(e));
+  } finally {
+    syncing = false;
+    if (syncAgain) { syncAgain = false; sync(); }
+  }
+}
+
+/** Light check for changes made elsewhere (e.g. Obsidian), then a full sync if needed. */
+async function poll() {
+  if (!handle || syncing || document.visibilityState !== 'visible' || sync$.state === 'permission') return;
+  try {
+    if ((await handle.queryPermission({ mode: 'readwrite' })) !== 'granted') return setSync('permission');
+    const f = await handle.getFile();
+    if (f.lastModified !== lastModified) sync();
+  } catch (e) {
+    sync();
+  }
+}
+
+async function useHandle(fh, { fresh } = {}) {
+  if (handle && fresh && !(await handle.isSameEntry(fh))) {
+    // Switching to a different log: start from that file instead of mixing the two.
+    data = emptyData();
+  }
+  handle = fh;
+  if (fresh) {
+    baseText = null;
+    await db.del('base');
+  }
+  await db.set('handle', fh);
+  render();
+  if (await hasPermission(true)) await sync();
+}
+
+const FILE_TYPES = [{ description: 'ledger', accept: { 'application/json': ['.habits'] } }];
+
+async function openExistingFile() {
+  try {
+    const [fh] = await window.showOpenFilePicker({ types: FILE_TYPES, multiple: false });
+    await useHandle(fh, { fresh: true });
+    toast(`connected to ${fh.name}`);
+  } catch (e) {
+    if (e.name !== 'AbortError') toast(e.message);
+  }
+}
+
+async function createNewFile() {
+  try {
+    const fh = await window.showSaveFilePicker({ suggestedName: 'ledger.habits', types: FILE_TYPES });
+    await useHandle(fh, { fresh: true });
+    toast(`saving to ${fh.name}`);
+  } catch (e) {
+    if (e.name !== 'AbortError') toast(e.message);
+  }
+}
+
+async function disconnect() {
+  handle = null;
+  baseText = null;
+  await Promise.all([db.del('handle'), db.del('base')]);
+  setSync('local');
+  render();
+}
+
+function exportCopy() {
+  const blob = new Blob([serialize(data)], { type: 'application/json' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: `ledger ${ui.today}.habits` });
+  document.body.append(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+function openSettings() {
+  const field = (label, el, hint) => h('label', null, label, el, hint ? h('small', null, hint) : null);
+  const statuses = h('textarea', { rows: '5' });
+  statuses.value = settings.statuses;
+  const cycle = h('input', { type: 'text', value: settings.clickCycle });
+  const halfLife = h('input', { type: 'number', min: '1', step: '1', value: settings.halfLifeDays });
+  const days = h('input', { type: 'number', min: '1', step: '1', value: settings.daysShown });
+  const abandon = h('input', { type: 'text', value: settings.abandonMarkers });
+  const newEntry = h('input', { type: 'text', value: settings.newColumnEntry });
+  const newest = h('input', { type: 'checkbox' });
+  newest.checked = settings.newestFirst;
+  const auto = h('input', { type: 'checkbox' });
+  auto.checked = settings.autoReorder;
+
+  // Fonts: changes apply live so you can flip through them; cancel puts the old ones back.
+  const fontControls = (title, ids, cur, curCustom, curSize) => {
+    const sel = h('select', null, ids.map(([id, label]) => h('option', { value: id }, fontLabel(id, label))));
+    sel.value = cur;
+    const custom = h('input', { type: 'text', value: curCustom, placeholder: 'any installed font, e.g. Iosevka' });
+    const size = h('input', { type: 'number', min: '10', max: '24', step: '1', value: curSize });
+    const customRow = h('label', null, 'font name', custom);
+    customRow.hidden = cur !== 'custom';
+    const box = h('div', { class: 'font-group' },
+      h('div', { class: 'font-title' }, title),
+      h('label', null, 'font', sel),
+      customRow,
+      h('label', null, 'size', size));
+    return { sel, custom, size, customRow, box };
+  };
+  const bodyF = fontControls('body font', FONTS, settings.font, settings.customFont, settings.fontSize);
+  const headF = fontControls('heading font', [['same', 'same as body'], ...FONTS],
+    settings.headingFont, settings.headingCustomFont, settings.headingFontSize);
+  const pending = () => ({
+    font: bodyF.sel.value, customFont: bodyF.custom.value.trim(), fontSize: bodyF.size.value,
+    headingFont: headF.sel.value, headingCustomFont: headF.custom.value.trim(), headingFontSize: headF.size.value,
+  });
+  const preview = () => {
+    for (const f of [bodyF, headF]) f.customRow.hidden = f.sel.value !== 'custom';
+    applyFont(pending());
+  };
+  for (const f of [bodyF, headF]) {
+    f.sel.addEventListener('change', preview);
+    f.sel.addEventListener('keyup', preview); // arrowing through the list previews too
+    f.custom.addEventListener('input', preview);
+    f.size.addEventListener('input', preview);
+  }
+  const clampSize = (v, fallback) => Math.min(24, Math.max(10, Math.round(Number(v)) || fallback));
+  // Load your own font file (e.g. SimSun.ttf from OneDrive). It's saved on this device right away.
+  const fontInput = h('input', { type: 'file', accept: '.ttf,.otf,.woff,.woff2', hidden: true });
+  const fontStatus = h('span');
+  const removeFont = h('button', { class: 'link' }, 'remove');
+  const refreshFontFile = () => {
+    fontStatus.textContent = fileFont ? `${fileFont.name} (${(fileFont.size / 1048576).toFixed(1)} MB)` : 'none loaded';
+    removeFont.hidden = !fileFont;
+    for (const f of [bodyF, headF]) {
+      const opt = [...f.sel.options].find((o) => o.value === 'file');
+      opt.textContent = fontLabel('file');
+      opt.disabled = !fileFont;
+    }
+  };
+  fontInput.addEventListener('change', async () => {
+    const file = fontInput.files[0];
+    fontInput.value = '';
+    if (!file) return;
+    fontStatus.textContent = 'loading…';
+    try {
+      const rec = { name: file.name, bytes: await file.arrayBuffer() };
+      await useFontFile(rec);
+      await db.set('font', rec);
+      toast(`loaded ${file.name}. pick “font file” for headings or body`);
+    } catch (e) {
+      console.warn('font file not loaded', e);
+      toast('that file isn’t a font this browser can read');
+    }
+    refreshFontFile();
+  });
+  removeFont.addEventListener('click', async () => {
+    await useFontFile(null);
+    await db.del('font');
+    for (const f of [bodyF, headF]) if (f.sel.value === 'file') f.sel.value = f === headF ? 'same' : 'mono';
+    refreshFontFile();
+    preview();
+  });
+  refreshFontFile();
+  const fontRow = h('div', { class: 'form-section' },
+    h('div', { class: 'fonts' }, headF.box, bodyF.box),
+    h('div', { class: 'font-file' },
+      'font file: ', fontStatus, ' ',
+      h('button', { class: 'link', onClick: () => fontInput.click() }, 'load font file…'), ' ',
+      removeFont, fontInput));
+
+  const fileRow = h('div', { class: 'form-section' },
+    h('p', null, handle
+      ? ['syncing with ', h('b', null, handle.name), '.']
+      : canUseFiles ? 'not connected to a file. saved in this browser only.' : 'this browser can’t open files. saved in this browser only.'),
+    h('div', { class: 'row' },
+      canUseFiles ? h('button', { onClick: () => { m.close(); openExistingFile(); } }, handle ? 'switch file…' : 'open .habits file…') : null,
+      canUseFiles && !handle ? h('button', { onClick: () => { m.close(); createNewFile(); } }, 'create new file…') : null,
+      handle ? h('button', { onClick: () => { m.close(); disconnect(); } }, 'disconnect') : null,
+      h('button', { onClick: exportCopy }, 'download a copy')));
+
+  const body = h('div', { class: 'form' },
+    fontRow,
+    fileRow,
+    field('statuses', statuses, 'one per line: symbol, then description. these are the right-click options.'),
+    field('click cycles through', cycle, 'comma-separated.'),
+    field('abandon markers', abandon, 'if a philosophy’s latest entry contains one, it moves to the far right.'),
+    field('new philosophy entry', newEntry, 'put in today’s cell when you add one. empty for none.'),
+    field('half-life (days)', halfLife, 'how fast old entries lose weight.'),
+    field('days shown', days),
+    h('label', { class: 'check' }, newest, 'newest day first'),
+    h('label', { class: 'check' }, auto, 'reorder automatically'));
+
+  const m = openModal({
+    title: 'settings',
+    body,
+    onDismiss: () => applyFont(),
+    actions: [
+      { label: 'cancel', onClick: () => applyFont() },
+      {
+        label: 'save',
+        onClick: () => {
+          settings = Object.assign({}, settings, {
+            font: bodyF.sel.value,
+            customFont: bodyF.custom.value.trim(),
+            fontSize: clampSize(bodyF.size.value, 14),
+            headingFont: headF.sel.value,
+            headingCustomFont: headF.custom.value.trim(),
+            headingFontSize: clampSize(headF.size.value, 14),
+            statuses: statuses.value,
+            clickCycle: cycle.value,
+            abandonMarkers: abandon.value,
+            newColumnEntry: newEntry.value.trim(),
+            halfLifeDays: Number(halfLife.value) > 0 ? Number(halfLife.value) : settings.halfLifeDays,
+            daysShown: Math.round(Number(days.value)) > 0 ? Math.round(Number(days.value)) : settings.daysShown,
+            newestFirst: newest.checked,
+            autoReorder: auto.checked,
+          });
+          ui.days = Math.max(ui.days, settings.daysShown);
+          saveSettings();
+          applyFont();
+          if (settings.autoReorder) reorder(false);
+          render();
+        },
+      },
+    ],
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+
+const root = document.getElementById('app');
+
+function renderSync() {
+  const el = document.querySelector('.sync');
+  if (!el) return;
+  const t = sync$.time ? new Date(sync$.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase() : '';
+  const labels = {
+    local: 'not synced',
+    syncing: 'syncing…',
+    synced: `synced ${t}`,
+    permission: 'reconnect',
+    error: 'sync problem',
+  };
+  el.textContent = labels[sync$.state] || labels.local;
+  el.className = `sync link is-${sync$.state}`;
+  el.title = sync$.message || (handle ? handle.name : 'not connected to a file');
+}
+
+function render() {
+  const wrapOld = root.querySelector('.grid-wrap');
+  const scrollLeft = wrapOld ? wrapOld.scrollLeft : 0;
+  if (floating && !floating.el.isConnected) floating = null;
+  closeFloating();
+  root.replaceChildren();
+
+  const scores = scoreColumns(data, settings, ui.today);
+  const cols = data.columns;
+  const statuses = parseStatuses(settings.statuses);
+  const labelOf = (v) => (statuses.find((s) => s.symbol === v.trim()) || {}).label;
+
+  // Header line
+  const syncBtn = h('button', {
+    class: 'sync link',
+    onClick: async () => {
+      if (!handle) return openSettings();
+      if (sync$.state === 'error') toast(sync$.message);
+      if (await hasPermission(true)) sync();
+    },
+  });
+  root.append(
+    h('header', null,
+      h('h1', null, 'ledger'),
+      h('nav', null,
+        h('button', { class: 'link', onClick: promptNewPhilosophy }, 'add new philosophy'),
+        h('button', { class: 'link', onClick: () => { ui.pendingReorder = false; if (!reorder(true)) toast('already in order'); } }, 'reorder'),
+        h('button', { class: 'link' + (ui.showScores ? ' is-on' : ''), onClick: () => { ui.showScores = !ui.showScores; render(); } }, 'scores'),
+        h('button', { class: 'link', onClick: openSettings }, 'settings'),
+        syncBtn)));
+
+  if (!handle && canUseFiles && !localStorage.getItem('habit-ledger-hide-connect')) {
+    root.append(
+      h('p', { class: 'notice' },
+        'saved in this browser only. ',
+        h('button', { class: 'link', onClick: openExistingFile }, 'open your .habits file'),
+        ' to sync with obsidian, or ',
+        h('button', { class: 'link', onClick: () => { localStorage.setItem('habit-ledger-hide-connect', '1'); render(); } }, 'hide this'),
+        '.'));
+  }
+  if (handle && sync$.state === 'permission') {
+    root.append(
+      h('p', { class: 'notice' },
+        `the browser needs your ok to keep syncing with ${handle.name}. `,
+        h('button', { class: 'link', onClick: async () => { if (await hasPermission(true)) sync(); } }, 'reconnect')));
+  }
+
+  if (ui.showScores) {
+    const list = h('table', { class: 'scores' });
+    for (const col of cols) {
+      const s = scores[col.id];
+      list.append(h('tr', { class: s < 0 ? 'is-abandoned' : '' }, h('td', null, col.name), h('td', null, s < 0 ? 'abandoned' : s.toFixed(2))));
+    }
+    root.append(cols.length ? list : h('p', null, 'no philosophies yet.'));
+  }
+
+  if (!cols.length) {
+    root.append(h('p', { class: 'empty' }, 'no philosophies yet. ', h('button', { class: 'link', onClick: promptNewPhilosophy }, 'add one'), '.'));
+    renderSync();
+    return;
+  }
+
+  // Grid: one square per day per philosophy
+  const dates = [];
+  for (let i = 0; i < ui.days; i++) dates.push(addDays(ui.today, -i));
+  if (!settings.newestFirst) dates.reverse();
+
+  const headRow = h('tr', null, h('th', { class: 'date' }));
+  for (const col of cols) {
+    const s = scores[col.id];
+    const th = h('th', {
+      class: ['col', s < 0 ? 'is-abandoned' : '', s === 0 ? 'is-idle' : '', col.pinned ? 'is-pinned' : ''].filter(Boolean).join(' '),
+      tabindex: '0',
+      role: 'button',
+      'aria-haspopup': 'dialog',
+      title: fullText(col),
+    }, h('span', null, col.name));
+    th.addEventListener('click', () => openColumnPopover(th, col));
+    th.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openColumnPopover(th, col); } });
+    headRow.append(th);
+  }
+
+  const body = h('tbody');
+  for (const date of dates) {
+    const isToday = date === ui.today;
+    const tr = h('tr', { class: isToday ? 'is-today' : '' }, h('th', { class: 'date', title: prettyDate(date) }, isToday ? 'today' : shortDate(date)));
+    for (const col of cols) {
+      const v = getCell(data, date, col.id);
+      const kind = statusKind(v, settings);
+      const lbl = v ? labelOf(v) : null;
+      const td = h('td', {
+        class: ['cell', kind ? `k-${kind}` : '', hasNote(v) ? 'has-note' : '', scores[col.id] < 0 ? 'is-abandoned' : ''].filter(Boolean).join(' '),
+        tabindex: '0',
+        'aria-label': `${col.name}, ${prettyDate(date)}, ${lbl || v || 'empty'}`,
+        title: v ? (lbl ? `${v} ${lbl.toLowerCase()}` : v) : '',
+      }, firstChar(v));
+      td.addEventListener('click', () => {
+        if (td.dataset.longPressed) { delete td.dataset.longPressed; return; }
+        onCellClick(td, date, col);
+      });
+      td.addEventListener('contextmenu', (e) => { e.preventDefault(); openCellMenu(td, date, col); });
+      td.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); onCellClick(td, date, col); }
+        if ((e.key === 'Enter' && e.shiftKey) || e.key === 'ContextMenu') { e.preventDefault(); openCellMenu(td, date, col); }
+      });
+      // Press and hold on touch screens opens the menu.
+      let timer;
+      td.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse') return;
+        timer = setTimeout(() => { td.dataset.longPressed = '1'; openCellMenu(td, date, col); }, 450);
+      });
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel', 'pointermove']) {
+        td.addEventListener(ev, (e) => { if (ev !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 4) clearTimeout(timer); });
+      }
+      tr.append(td);
+    }
+    body.append(tr);
+  }
+
+  const wrap = h('div', { class: 'grid-wrap' }, h('table', { class: 'grid' }, h('thead', null, headRow), body));
+  wrap.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') ui.overGrid = true; });
+  wrap.addEventListener('pointerleave', () => { ui.overGrid = false; });
+  root.append(wrap);
+  root.append(
+    h('p', { class: 'foot' },
+      h('button', { class: 'link', onClick: () => { ui.days += Number(settings.daysShown) || 14; render(); } }, 'more days'),
+      h('span', null, ui.touch ? ' · tap to cycle, hold for options, tap a name for the full text' : ' · click to cycle, right-click for options, click a name for the full text')));
+
+  wrap.scrollLeft = scrollLeft;
+  renderSync();
+}
+
+// ---------------------------------------------------------------------------
+// Start-up
+// ---------------------------------------------------------------------------
+
+async function start() {
+  applyFont();
+  db.get('font').then(useFontFile).catch((e) => console.warn('saved font file not loaded', e));
+  try {
+    const [localText, base, savedHandle] = await Promise.all([db.get('local'), db.get('base'), db.get('handle')]);
+    if (localText) data = parseData(localText);
+    baseText = base || null;
+    if (savedHandle && typeof savedHandle.getFile === 'function') {
+      handle = savedHandle;
+      setSync('syncing');
+    }
+  } catch (e) {
+    console.error(e);
+    toast('could not read saved data in this browser');
+  }
+  if (settings.autoReorder) reorder(false);
+  render();
+  if (handle) {
+    if (await hasPermission(false)) sync();
+    else render();
+  }
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+  setInterval(tick, 400);
+  setInterval(poll, 3000);
+  addEventListener('focus', () => poll());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') poll(); });
+
+  // Opening a .habits file with the installed app (Edge/Chrome "Open with").
+  if ('launchQueue' in window) {
+    window.launchQueue.setConsumer((params) => {
+      if (params.files && params.files.length) useHandle(params.files[0], { fresh: true });
+    });
+  }
+
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    // When a new version has been downloaded and takes over, reload once so you see it right away
+    // (instead of on the next launch). Skipped on the very first install.
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      reloading = true;
+      persistLocal().finally(() => location.reload());
+    });
+    navigator.serviceWorker
+      .register('./sw.js')
+      .then((reg) => {
+        reg.update().catch(() => {});
+        // Also look for a new version whenever you come back to the app.
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+      })
+      .catch((e) => console.warn('Service worker not registered', e));
+  }
+}
+
+// Exposed for automated tests only.
+window.habitLedger = {
+  useHandle, sync, getData: () => data, setData: (d) => { data = d; persistLocal(); render(); }, ui, settings: () => settings,
+};
+
+start();
