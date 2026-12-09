@@ -149,7 +149,7 @@ const KINDS = {
   yes: ['✅', '❇', '👍', '🟢', '✓'], // followed / used / resonates
 
   no: ['❌', '✗', '👎', '🔴', '⛔', '✘'], // violated / passed up a chance
-  ok: ['☑', '✔'], // followed with a neutral result: a blue outline only
+  ok: ['☑', '✔'], // followed with a neutral result: pale blue
   skip: ['✖', '➖', '⏭', '⚪', '⏸', '-'], // no opportunity / stable
   doubt: ['❓'],
   idea: ['💡', '✨'],
