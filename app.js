@@ -529,8 +529,6 @@ function openSettings() {
   const days = h('input', { type: 'number', min: '1', step: '1', value: settings.daysShown });
   const abandon = h('input', { type: 'text', value: settings.abandonMarkers });
   const newEntry = h('input', { type: 'text', value: settings.newColumnEntry });
-  const newest = h('input', { type: 'checkbox' });
-  newest.checked = settings.newestFirst;
   const auto = h('input', { type: 'checkbox' });
   auto.checked = settings.autoReorder;
 
@@ -630,7 +628,6 @@ function openSettings() {
     field('new philosophy entry', newEntry, 'put in today’s cell when you add one. empty for none.'),
     field('half-life (days)', halfLife, 'how fast old entries lose weight.'),
     field('days shown', days),
-    h('label', { class: 'check' }, newest, 'newest day first'),
     h('label', { class: 'check' }, auto, 'reorder automatically'));
 
   // Which version this device is running (the offline cache's name, e.g. "v9").
@@ -665,7 +662,6 @@ function openSettings() {
             newColumnEntry: newEntry.value.trim(),
             halfLifeDays: Number(halfLife.value) > 0 ? Number(halfLife.value) : settings.halfLifeDays,
             daysShown: Math.round(Number(days.value)) > 0 ? Math.round(Number(days.value)) : settings.daysShown,
-            newestFirst: newest.checked,
             autoReorder: auto.checked,
           });
           ui.days = Math.max(ui.days, settings.daysShown);
@@ -701,9 +697,15 @@ function renderSync() {
   el.title = sync$.message || (handle ? handle.name : 'not connected to a file');
 }
 
+/**
+ * Layout, top to bottom: "more days", the grid (oldest day at the top, today at the bottom),
+ * the philosophy names under it, then the bar pinned to the bottom of the screen.
+ * The page is kept scrolled relative to the bottom, so today stays next to the bar.
+ */
 function render() {
   const wrapOld = root.querySelector('.grid-wrap');
   const scrollLeft = wrapOld ? wrapOld.scrollLeft : 0;
+  const fromBottom = ui.rendered ? document.documentElement.scrollHeight - scrollY : 0;
   if (floating && !floating.el.isConnected) floating = null;
   closeFloating();
   root.replaceChildren();
@@ -713,7 +715,7 @@ function render() {
   const statuses = parseStatuses(settings.statuses);
   const labelOf = (v) => (statuses.find((s) => s.symbol === v.trim()) || {}).label;
 
-  // Header line
+  // Bottom bar (added to the page last)
   const syncBtn = h('button', {
     class: 'sync link',
     onClick: async () => {
@@ -722,15 +724,24 @@ function render() {
       if (await hasPermission(true)) sync();
     },
   });
-  root.append(
-    h('header', null,
-      h('h1', null, 'ledger'),
-      h('nav', null,
-        h('button', { class: 'link', onClick: promptNewPhilosophy }, 'add new philosophy'),
-        h('button', { class: 'link', onClick: () => { ui.pendingReorder = false; if (!reorder(true)) toast('already in order'); } }, 'reorder'),
-        h('button', { class: 'link' + (ui.showScores ? ' is-on' : ''), onClick: () => { ui.showScores = !ui.showScores; render(); } }, 'scores'),
-        h('button', { class: 'link', onClick: openSettings }, 'settings'),
-        syncBtn)));
+  const bar = h('header', { class: 'bar' },
+    h('h1', null, 'ledger'),
+    h('nav', null,
+      h('button', { class: 'link', onClick: promptNewPhilosophy }, 'add new philosophy'),
+      h('button', { class: 'link', onClick: () => { ui.pendingReorder = false; if (!reorder(true)) toast('already in order'); } }, 'reorder'),
+      h('button', { class: 'link' + (ui.showScores ? ' is-on' : ''), onClick: () => { ui.showScores = !ui.showScores; render(); } }, 'scores'),
+      h('button', { class: 'link', onClick: openSettings }, 'settings')
+    ),
+    syncBtn);
+  const finish = () => {
+    root.append(bar);
+    document.documentElement.style.setProperty('--bar-h', `${bar.offsetHeight}px`);
+    const wrap = root.querySelector('.grid-wrap');
+    if (wrap) wrap.scrollLeft = scrollLeft;
+    scrollTo(0, document.documentElement.scrollHeight - fromBottom);
+    ui.rendered = true;
+    renderSync();
+  };
 
   if (!handle && canUseFiles && !localStorage.getItem('habit-ledger-hide-connect')) {
     root.append(
@@ -748,25 +759,31 @@ function render() {
         h('button', { class: 'link', onClick: async () => { if (await hasPermission(true)) sync(); } }, 'reconnect')));
   }
 
-  if (ui.showScores) {
+  const scoreList = () => {
+    if (!ui.showScores || !cols.length) return null;
     const list = h('table', { class: 'scores' });
     for (const col of cols) {
       const s = scores[col.id];
       list.append(h('tr', { class: s < 0 ? 'is-abandoned' : '' }, h('td', null, col.name), h('td', null, s < 0 ? 'abandoned' : s.toFixed(2))));
     }
-    root.append(cols.length ? list : h('p', null, 'no philosophies yet.'));
-  }
+    return list;
+  };
 
   if (!cols.length) {
     root.append(h('p', { class: 'empty' }, 'no philosophies yet. ', h('button', { class: 'link', onClick: promptNewPhilosophy }, 'add one'), '.'));
-    renderSync();
+    finish();
     return;
   }
 
-  // Grid: one square per day per philosophy
+  // Older days are further up, so "more days" lives at the top.
+  root.append(
+    h('p', { class: 'more' },
+      h('button', { class: 'link', onClick: () => { ui.days += Number(settings.daysShown) || 14; render(); } }, 'more days'),
+      h('span', null, ui.touch ? ' · tap to cycle, hold for options, tap a name for the full text' : ' · click to cycle, right-click for options, click a name for the full text')));
+
+  // Grid: one square per day per philosophy, oldest first so today is the bottom row
   const dates = [];
-  for (let i = 0; i < ui.days; i++) dates.push(addDays(ui.today, -i));
-  if (!settings.newestFirst) dates.reverse();
+  for (let i = ui.days - 1; i >= 0; i--) dates.push(addDays(ui.today, -i));
 
   const headRow = h('tr', null, h('th', { class: 'date' }));
   for (const col of cols) {
@@ -820,17 +837,14 @@ function render() {
     body.append(tr);
   }
 
-  const wrap = h('div', { class: 'grid-wrap' }, h('table', { class: 'grid' }, h('thead', null, headRow), body));
+  // Names go under the grid, next to today and the bar.
+  const wrap = h('div', { class: 'grid-wrap' }, h('table', { class: 'grid' }, body, h('tfoot', null, headRow)));
   wrap.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') ui.overGrid = true; });
   wrap.addEventListener('pointerleave', () => { ui.overGrid = false; });
   root.append(wrap);
-  root.append(
-    h('p', { class: 'foot' },
-      h('button', { class: 'link', onClick: () => { ui.days += Number(settings.daysShown) || 14; render(); } }, 'more days'),
-      h('span', null, ui.touch ? ' · tap to cycle, hold for options, tap a name for the full text' : ' · click to cycle, right-click for options, click a name for the full text')));
-
-  wrap.scrollLeft = scrollLeft;
-  renderSync();
+  const list = scoreList();
+  if (list) root.append(list);
+  finish();
 }
 
 // ---------------------------------------------------------------------------

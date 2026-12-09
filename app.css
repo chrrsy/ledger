@@ -33,7 +33,7 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
-#app { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+#app { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) calc(var(--bar-h, 40px) + 16px) max(12px, env(safe-area-inset-left)); }
 
 select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); padding: 3px 4px; }
 button { font: inherit; color: inherit; background: none; border: 1px solid var(--line); padding: 2px 8px; cursor: pointer; }
@@ -41,13 +41,19 @@ button.link { border: none; padding: 0; text-decoration: underline; text-underli
 button.link.is-on { font-weight: bold; }
 :focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
 
-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 20px; margin-bottom: 12px; }
+/* Bar pinned to the bottom of the screen, like an app toolbar */
+.bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 20px;
+  background: var(--bg); border-top: 1px solid var(--line);
+  padding: 10px max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
 h1 { font-size: 1em; margin: 0; }
 nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .sync { color: var(--muted); }
 .sync.is-permission, .sync.is-error { color: #c33; }
 
-.notice, .empty, .foot { color: var(--muted); margin: 8px 0; }
+.notice, .empty, .more { color: var(--muted); margin: 8px 0; }
 
 /* Grid */
 .grid-wrap { overflow-x: auto; }
@@ -73,14 +79,14 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 }
 .cell.is-abandoned { opacity: 0.45; }
 
-/* Column names run upward so the squares stay square */
-.grid thead th { border-top: none; vertical-align: bottom; }
+/* Column names hang under the grid, running downward so the squares stay square */
+.grid tfoot th { border-bottom: none; vertical-align: top; }
 .grid th.col {
   width: var(--sq); max-width: var(--sq); padding: 4px 0;
   font-weight: normal; cursor: pointer;
 }
 .grid th.col span {
-  writing-mode: vertical-rl; transform: rotate(180deg);
+  writing-mode: vertical-rl;
   display: inline-block; max-height: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .grid th.col:hover span, .grid th.col.is-open span { text-decoration: underline; }
@@ -89,7 +95,7 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .grid th.col.is-pinned span::before { content: "* "; }
 
 .grid th.date { border-left: none; padding: 0 8px 0 0; text-align: right; font-weight: normal; color: var(--muted); white-space: nowrap; }
-.grid thead th.date { border: none; }
+.grid tfoot th.date { border: none; }
 .grid tr.is-today th.date { color: var(--fg); font-weight: bold; }
 
 /* Scores */
@@ -128,7 +134,7 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .form-section p { margin: 0 0 6px; }
 .row { display: flex; flex-wrap: wrap; gap: 6px; }
 
-.toast { position: fixed; left: 12px; bottom: max(12px, env(safe-area-inset-bottom)); z-index: 30; background: var(--fg); color: var(--bg); padding: 4px 10px; }
+.toast { position: fixed; left: 12px; bottom: calc(var(--bar-h, 40px) + 8px); z-index: 30; background: var(--fg); color: var(--bg); padding: 4px 10px; }
 
 /* Heading font: column names and row (date) names */
 .grid th.col, .grid th.date { font-family: var(--heading-font, inherit); font-size: var(--heading-size, inherit); line-height: 1; }
@@ -151,3 +157,12 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
   input, textarea, .popover-text { -webkit-user-select: text; user-select: text; }
 }
 .version { color: var(--muted); font-size: 0.85em; }
+
+/* Anchor everything to the bottom: today sits right above the bar, older days stack upward */
+#app { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; }
+.grid-wrap { max-width: 100%; }
+.bar .sync { margin-left: auto; }
+@media (max-width: 600px) {
+  /* two lines on a phone: "ledger" and sync status on top, the actions below */
+  .bar nav { order: 3; flex-basis: 100%; gap: 6px 16px; }
+}
