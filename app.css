@@ -6,6 +6,7 @@
   --line: #ddd;
   --sq: 28px;
   --yes: #bfe8c6;
+  --ok: #bbddf5; /* ☑️ outline: the pale blue from its Twemoji */
   --no: #f6c1bd;
   --skip: #e6e6e6;
   --idea: #fdf4d2;
@@ -20,6 +21,7 @@
     --muted: #777;
     --line: #333;
     --yes: #24502d;
+    --ok: #2a5677;
     --no: #5c2724;
     --skip: #2c2c2c;
     --idea: #3f3615;
@@ -69,7 +71,7 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .k-yes { background: var(--yes); }
 .k-no { background: var(--no); }
 .k-skip { background: var(--skip); }
-.k-ok { background: none; box-shadow: inset 0 0 0 3px var(--yes); } /* ☑️: just a green outline */
+.k-ok { background: none; box-shadow: inset 0 0 0 3px var(--ok); } /* ☑️: just a blue outline */
 .k-idea { background: var(--idea); }
 .k-dead { background: var(--dead); }
 .k-other { background: var(--other); }
