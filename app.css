@@ -33,7 +33,7 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
-#app { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 24px max(12px, env(safe-area-inset-left)); }
+#app { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
 
 select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); padding: 3px 4px; }
 button { font: inherit; color: inherit; background: none; border: 1px solid var(--line); padding: 2px 8px; cursor: pointer; }
@@ -139,3 +139,14 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 @media (max-width: 520px) { .fonts { grid-template-columns: 1fr; } }
 h1 { font-family: var(--heading-font, inherit); font-size: var(--heading-size, 1em); }
 .font-file { margin-top: 10px; }
+
+/* Feel like an app, not a web page */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior: none; }
+body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /* no double-tap zoom, no grey tap flash */
+@media (hover: none) {
+  /* iOS zooms into any field under 16px; keep fields at 16px+ so it doesn't */
+  input, select, textarea { font-size: max(16px, 1em) !important; }
+  /* no text selection or copy callout when you hold a square or a name */
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  input, textarea, .popover-text { -webkit-user-select: text; user-select: text; }
+}

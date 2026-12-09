@@ -1,6 +1,6 @@
 // Offline support: the app's files are cached on first visit, so it opens without a network.
 // Each launch serves the cached copy immediately and refreshes the cache in the background.
-const CACHE = 'habit-ledger-v7';
+const CACHE = 'habit-ledger-v8';
 const FILES = [
   './',
   './index.html',
