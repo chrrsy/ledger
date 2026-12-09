@@ -144,14 +144,15 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 
 .toast { position: fixed; left: 12px; bottom: calc(var(--bar-h, 40px) + 8px); z-index: 30; background: var(--fg); color: var(--bg); padding: 4px 10px; }
 
-/* Heading font: the title, the row (date) names and the column labels. */
+/* Heading font: the row (date) names and the column labels. The title "ledger" has its own font. */
 .grid th.date, .grid th.col { font-family: var(--heading-font, inherit); font-size: var(--heading-size, inherit); line-height: 1; }
 
 .fonts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.fonts > .font-group:first-child { grid-column: 1 / -1; } /* the title font gets its own row */
 .font-group { display: grid; gap: 6px; align-content: start; }
 .font-title { font-weight: bold; }
 @media (max-width: 520px) { .fonts { grid-template-columns: 1fr; } }
-h1 { font-family: var(--heading-font, inherit); font-size: var(--heading-size, 1em); }
+h1 { font-family: var(--title-font, inherit); font-size: var(--title-size, 1em); }
 .font-file { margin-top: 10px; }
 
 /* Feel like an app, not a web page */
@@ -253,8 +254,8 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 /* Theory drawer: hidden under the bar; swipe up on the bar to reveal it */
 .bar { touch-action: none; } /* swipes on the bar work the drawer instead of scrolling */
 .handle {
-  position: absolute; top: 0; left: 50%; transform: translateX(-50%);
-  width: 56px; height: 20px; padding: 0; border: none; background: none; cursor: pointer;
+  position: absolute; top: 0; left: 0; right: 0; /* the whole strip above the title is the tap zone */
+  height: 20px; padding: 0; border: none; background: none; cursor: pointer;
 }
 /* a small chevron: points up while closed (swipe up), down while open (swipe down) */
 .handle::before {

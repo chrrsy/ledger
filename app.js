@@ -2,7 +2,7 @@
 import {
   DEFAULT_SETTINGS, dateKey, addDays, prettyDate, shortDate, emptyData, parseData,
   serialize, fullText, columnFields, getCell, setCell, nextInCycle, addColumn, deleteColumn, scoreColumns,
-  reorderColumns, sameOrder, merge3, firstChar, statusKind, hasNote,
+  reorderColumns, sameOrder, merge3, firstChar, statusKind, hasNote, splitCell, joinCell,
   TYPES, DEAD, REVIVED, COMMON_STATUSES, typeOf, statusesFor, cycleFor, statusLabel, sameSymbol,
   deadBefore, deadRuleBroken,
 } from './core.js';
@@ -140,14 +140,20 @@ function applyFont(s = settings) {
   const bodySize = Number(s.fontSize) || 14;
   root.setProperty('--font', body);
   root.setProperty('--font-size', `${bodySize}px`);
-  root.setProperty('--heading-font', s.headingFont === 'same' ? body : fontStack(s.headingFont, s.headingCustomFont));
-  root.setProperty('--heading-size', `${Number(s.headingFontSize) || bodySize}px`);
+  const heading = s.headingFont === 'same' ? body : fontStack(s.headingFont, s.headingCustomFont);
+  root.setProperty('--heading-font', heading);
+  const headingSize = Number(s.headingFontSize) || bodySize;
+  root.setProperty('--heading-size', `${headingSize}px`);
+  // The app name "ledger" has its own font; "same as heading" follows the heading font.
+  root.setProperty('--title-font', !s.titleFont || s.titleFont === 'same' ? heading : fontStack(s.titleFont, s.titleCustomFont));
+  root.setProperty('--title-size', `${Number(s.titleFontSize) || headingSize}px`);
 }
 
 function loadSettings() {
   const defaults = Object.assign({}, DEFAULT_SETTINGS, {
     font: 'mono', customFont: '', fontSize: 14,
     headingFont: 'same', headingCustomFont: '', headingFontSize: 14,
+    titleFont: 'same', titleCustomFont: '', titleFontSize: 14,
   });
   try {
     return Object.assign(defaults, JSON.parse(localStorage.getItem('habit-ledger-settings') || '{}'));
@@ -376,7 +382,9 @@ function promptNewPhilosophy() {
 function openCellMenu(anchor, date, col) {
   const cur = getCell(data, date, col.id).trim();
   // The type's own symbols, then the three every type shares.
-  const item = (s) => ({ label: `${s.symbol} ${s.label}`, checked: sameSymbol(cur, s.symbol), onClick: () => setValue(date, col, s.symbol) });
+  const { symbol: curSymbol, note } = splitCell(cur);
+  // Picking a symbol changes only the symbol: a written note stays.
+  const item = (s) => ({ label: `${s.symbol} ${s.label}`, checked: sameSymbol(curSymbol, s.symbol), onClick: () => setValue(date, col, joinCell(s.symbol, note)) });
   const all = statusesFor(col);
   const own = all.length - 3;
   // While dead, the only thing that can come next is 🪽.
@@ -384,8 +392,14 @@ function openCellMenu(anchor, date, col) {
     ? COMMON_STATUSES.filter((s) => s.symbol === REVIVED).map(item)
     : [...all.slice(0, own).map(item), 'sep', ...all.slice(own).map(item)];
   items.push('sep', {
-    label: hasNote(cur) ? 'edit note…' : 'write a note…',
-    onClick: () => textModal({ title: `${col.name} · ${prettyDate(date).toLowerCase()}`, value: cur }, (v) => setValue(date, col, v)),
+    label: note ? 'edit note…' : 'write a note…',
+    // Only the note is editable here; the symbol stays as it is.
+    onClick: () => textModal({ title: `${col.name} · ${prettyDate(date).toLowerCase()}`, value: note }, (v) => {
+      const next = joinCell(curSymbol, v);
+      // On an empty square, a note that starts with a symbol would turn into the square's symbol.
+      if (!curSymbol && splitCell(next).symbol) { toast('A note on an empty square can’t start with a symbol'); return; }
+      setValue(date, col, next);
+    }),
   });
   if (cur) items.push({ label: 'clear', onClick: () => setValue(date, col, '') });
   openMenu(anchor, items);
@@ -583,11 +597,11 @@ function openSettings() {
   auto.checked = settings.autoReorder;
 
   // Fonts: changes apply live so you can flip through them; cancel puts the old ones back.
-  const fontControls = (title, ids, cur, curCustom, curSize) => {
+  const fontControls = (title, ids, cur, curCustom, curSize, maxSize = 24) => {
     const sel = h('select', null, ids.map(([id, label]) => h('option', { value: id }, fontLabel(id, label))));
     sel.value = cur;
     const custom = h('input', { type: 'text', value: curCustom });
-    const size = h('input', { type: 'number', min: '10', max: '24', step: '1', value: curSize });
+    const size = h('input', { type: 'number', min: '10', max: String(maxSize), step: '1', value: curSize });
     const customRow = h('label', null, 'font name', custom);
     customRow.hidden = cur !== 'custom';
     const box = h('div', { class: 'font-group' },
@@ -599,21 +613,24 @@ function openSettings() {
   const bodyF = fontControls('body font', FONTS, settings.font, settings.customFont, settings.fontSize);
   const headF = fontControls('heading font', [['same', 'same as body'], ...FONTS],
     settings.headingFont, settings.headingCustomFont, settings.headingFontSize);
+  const titleF = fontControls('title font', [['same', 'same as heading'], ...FONTS],
+    settings.titleFont || 'same', settings.titleCustomFont || '', settings.titleFontSize || settings.headingFontSize, 48);
   const pending = () => ({
     font: bodyF.sel.value, customFont: bodyF.custom.value.trim(), fontSize: bodyF.size.value,
     headingFont: headF.sel.value, headingCustomFont: headF.custom.value.trim(), headingFontSize: headF.size.value,
+    titleFont: titleF.sel.value, titleCustomFont: titleF.custom.value.trim(), titleFontSize: titleF.size.value,
   });
   const preview = () => {
-    for (const f of [bodyF, headF]) f.customRow.hidden = f.sel.value !== 'custom';
+    for (const f of [titleF, bodyF, headF]) f.customRow.hidden = f.sel.value !== 'custom';
     applyFont(pending());
   };
-  for (const f of [bodyF, headF]) {
+  for (const f of [titleF, bodyF, headF]) {
     f.sel.addEventListener('change', preview);
     f.sel.addEventListener('keyup', preview); // arrowing through the list previews too
     f.custom.addEventListener('input', preview);
     f.size.addEventListener('input', preview);
   }
-  const clampSize = (v, fallback) => Math.min(24, Math.max(10, Math.round(Number(v)) || fallback));
+  const clampSize = (v, fallback, max = 24) => Math.min(max, Math.max(10, Math.round(Number(v)) || fallback));
   // Load your own font file (e.g. SimSun.ttf from OneDrive). It's saved on this device right away.
   const fontInput = h('input', { type: 'file', accept: '.ttf,.otf,.woff,.woff2', hidden: true });
   const fontStatus = h('span');
@@ -637,7 +654,7 @@ function openSettings() {
       await useFontFile(rec);
       await db.set('font', rec);
       preview(); // the loaded font may change what a "font file" choice looks like
-      toast(`Loaded ${file.name}. Pick “font file” for headings or body`);
+      toast(`Loaded ${file.name}. Pick “font file” for any of the fonts`);
     } catch (e) {
       console.warn('font file not loaded', e);
       toast('That file isn’t a font this browser can read');
@@ -647,13 +664,13 @@ function openSettings() {
   removeFont.addEventListener('click', async () => {
     await useFontFile(null);
     await db.del('font');
-    for (const f of [bodyF, headF]) if (f.sel.value === 'file') f.sel.value = f === headF ? 'same' : 'mono';
+    for (const f of [titleF, bodyF, headF]) if (f.sel.value === 'file') f.sel.value = f === bodyF ? 'mono' : 'same';
     refreshFontFile();
     preview();
   });
   refreshFontFile();
   const fontRow = h('div', { class: 'form-section' },
-    h('div', { class: 'fonts' }, headF.box, bodyF.box),
+    h('div', { class: 'fonts' }, titleF.box, headF.box, bodyF.box),
     h('div', { class: 'font-file' },
       'font file: ', fontStatus, ' ',
       h('button', { class: 'link', onClick: () => fontInput.click() }, 'load font file…'), ' ',
@@ -702,6 +719,9 @@ function openSettings() {
             headingFont: headF.sel.value,
             headingCustomFont: headF.custom.value.trim(),
             headingFontSize: clampSize(headF.size.value, 14),
+            titleFont: titleF.sel.value,
+            titleCustomFont: titleF.custom.value.trim(),
+            titleFontSize: clampSize(titleF.size.value, 14, 48),
             halfLifeDays: Number(halfLife.value) > 0 ? Number(halfLife.value) : settings.halfLifeDays,
             autoReorder: auto.checked,
           });
@@ -774,6 +794,18 @@ function setDrawer(open) {
     };
     requestAnimationFrame(follow);
   }
+}
+
+// While the drawer is open, a tap anywhere above it (the grid) just closes it.
+for (const type of ['click', 'contextmenu']) {
+  document.addEventListener(type, (e) => {
+    if (!ui.theoriesOpen) return;
+    const app = document.getElementById('app');
+    if (!app || !app.contains(e.target) || e.target.closest('.bar')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (type === 'click') setDrawer(false);
+  }, true);
 }
 
 /** Swipe gestures on the bar. One flick opens or closes it completely; there's no halfway. */
@@ -961,14 +993,16 @@ function render() {
     const tr = h('tr', { class: isToday ? 'is-today' : '' }, h('th', { class: 'date', title: prettyDate(date) }, isToday ? 'today' : shortDate(date)));
     for (const col of cols) {
       const v = getCell(data, date, col.id);
-      const kind = statusKind(v, settings);
+      // A square shows only its symbol (a note-only square looks empty, with the note mark).
+      const { symbol } = splitCell(v);
+      const kind = symbol ? statusKind(symbol, settings) : '';
       const lbl = v ? statusLabel(col, v) : null;
       const td = h('td', {
         class: ['cell', kind ? `k-${kind}` : '', hasNote(v) ? 'has-note' : '', scores[col.id] < 0 ? 'is-abandoned' : '', !v && deadBefore(data, col.id, date) ? 'is-dead' : ''].filter(Boolean).join(' '),
         tabindex: '0',
         'aria-label': `${col.name}, ${prettyDate(date)}, ${lbl || v || 'empty'}`,
         title: v ? (lbl ? `${v} ${lbl.toLowerCase()}` : v) : '',
-      }, firstChar(v));
+      }, symbol);
       td.addEventListener('click', () => {
         if (td.dataset.longPressed) { delete td.dataset.longPressed; return; }
         onCellClick(td, date, col);
@@ -982,7 +1016,7 @@ function render() {
       let timer;
       td.addEventListener('pointerdown', (e) => {
         if (e.pointerType === 'mouse') return;
-        timer = setTimeout(() => { td.dataset.longPressed = '1'; openCellMenu(td, date, col); }, 450);
+        timer = setTimeout(() => { if (ui.theoriesOpen) return; td.dataset.longPressed = '1'; openCellMenu(td, date, col); }, 450);
       });
       for (const ev of ['pointerup', 'pointerleave', 'pointercancel', 'pointermove']) {
         td.addEventListener(ev, (e) => { if (ev !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 4) clearTimeout(timer); });

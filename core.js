@@ -166,10 +166,25 @@ export function statusKind(v, settings) {
   return 'other';
 }
 
-/** True when the cell holds more than its symbol (a written note). */
-export function hasNote(v) {
+/**
+ * Split a square into its symbol and its note: "✅ only half a pill" → ✅ + "only half a pill".
+ * Anything that doesn't start with a symbol is all note.
+ */
+export function splitCell(v) {
   const t = String(v == null ? '' : v).trim();
-  return !!t && t !== firstChar(t);
+  const ch = firstChar(t);
+  const symbol = !ch || /[\p{L}\p{N}]/u.test(ch) ? '' : ch;
+  return { symbol, note: t.slice(symbol.length).trim() };
+}
+
+/** Put a symbol and a note back together. */
+export function joinCell(symbol, note) {
+  return [symbol, String(note || '').replace(/\s+/g, ' ').trim()].filter(Boolean).join(' ');
+}
+
+/** True when the cell holds a written note. */
+export function hasNote(v) {
+  return !!splitCell(v).note;
 }
 
 // ---------------------------------------------------------------------------
@@ -271,12 +286,7 @@ export function setCell(d, date, id, value, settings) {
 export function nextInCycle(current, cycle) {
   if (!cycle || !cycle.length) return null;
   if (isEmptyValue(current)) return cycle[0];
-  // Split "✅ only half a pill" into the symbol and the note. Anything that doesn't start
-  // with a symbol is all note.
-  const s = String(current).trim();
-  const ch = firstChar(s);
-  const head = /[\p{L}\p{N}]/u.test(ch) ? '' : ch;
-  const note = s.slice(head.length).trim();
+  const { symbol: head, note } = splitCell(current);
   // Symbols that aren't in the cycle (💡, 🪦, …) restart it.
   const i = head ? cycle.findIndex((c) => sameSymbol(c, head)) : -1;
   let next = i === -1 ? cycle[0] : i + 1 < cycle.length ? cycle[i + 1] : '';
