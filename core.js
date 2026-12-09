@@ -183,7 +183,7 @@ export function emptyData() {
 export function parseData(text) {
   if (!String(text || '').trim()) return emptyData();
   const d = JSON.parse(text);
-  if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('expected a JSON object');
+  if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('Expected a JSON object');
   const columns = Array.isArray(d.columns) ? d.columns.filter((c) => c && c.id) : [];
   columns.forEach((c) => { c.name = String(c.name == null ? '' : c.name); });
   const entries = d.entries && typeof d.entries === 'object' && !Array.isArray(d.entries) ? d.entries : {};

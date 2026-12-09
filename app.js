@@ -358,7 +358,7 @@ function setValue(date, col, value) {
     setCell(data, date, col.id, before, settings);
     toast(value && deadBefore(data, col.id, date)
       ? `${col.name} is dead here: only 🪽 revived can come next`
-      : 'after 🪦 the next entry has to be 🪽 revived');
+      : 'After 🪦 the next entry has to be 🪽 revived');
     return;
   }
   changed();
@@ -367,7 +367,7 @@ function setValue(date, col, value) {
 function promptNewPhilosophy() {
   philosophyModal({ title: 'new philosophy', cta: 'add' }, ({ text, nickname, type }) => {
     const res = addColumn(data, nickname, settings, ui.today, text, type);
-    if (res.error === 'duplicate') { toast('there’s already a philosophy with that nickname'); return; }
+    if (res.error === 'duplicate') { toast('There’s already a philosophy with that nickname'); return; }
     if (res.error) return;
     changed();
   });
@@ -414,7 +414,7 @@ function openColumnPopover(th, col) {
       action('edit', () =>
         philosophyModal({ title: 'edit philosophy', text: fullText(col), nickname: col.name, type: typeOf(col) }, ({ text, nickname, type }) => {
           const f = columnFields(data, nickname || col.name, text, col);
-          if (f.error === 'duplicate') { toast('there’s already a philosophy with that nickname'); return; }
+          if (f.error === 'duplicate') { toast('There’s already a philosophy with that nickname'); return; }
           if (f.error) return;
           col.name = f.name;
           col.type = type;
@@ -429,7 +429,7 @@ function openColumnPopover(th, col) {
       }),
       score >= 0 ? action('kill', () => setValue(ui.today, col, DEAD)) : action('revive', () => setValue(ui.today, col, '🪽')),
       action('delete', () =>
-        confirmModal(`delete “${col.name}”?`, 'this removes the philosophy and every entry in it.', 'delete', () => {
+        confirmModal(`Delete “${col.name}”`, 'This removes the philosophy and every entry in it', 'delete', () => {
           deleteColumn(data, col.id);
           changed();
         }))));
@@ -479,7 +479,7 @@ async function sync() {
     try {
       remote = parseData(text);
     } catch (e) {
-      setSync('error', `${handle.name} isn't valid JSON, so it wasn't changed. fix it in another editor.`);
+      setSync('error', `${handle.name} isn't valid JSON, so it wasn't changed. Fix it in another editor`);
       return;
     }
     const base = baseText ? parseData(baseText) : null;
@@ -498,7 +498,7 @@ async function sync() {
     setSync('synced');
     if (changedHere) render();
   } catch (e) {
-    if (e && e.name === 'NotFoundError') setSync('error', `${handle.name} was moved or deleted. open it again in settings.`);
+    if (e && e.name === 'NotFoundError') setSync('error', `${handle.name} was moved or deleted. Open it again in settings`);
     else if (e && e.name === 'NotAllowedError') setSync('permission');
     else setSync('error', (e && e.message) || String(e));
   } finally {
@@ -540,7 +540,7 @@ async function openExistingFile() {
   try {
     const [fh] = await window.showOpenFilePicker({ types: FILE_TYPES, multiple: false });
     await useHandle(fh, { fresh: true });
-    toast(`connected to ${fh.name}`);
+    toast(`Connected to ${fh.name}`);
   } catch (e) {
     if (e.name !== 'AbortError') toast(e.message);
   }
@@ -550,7 +550,7 @@ async function createNewFile() {
   try {
     const fh = await window.showSaveFilePicker({ suggestedName: 'ledger.habits', types: FILE_TYPES });
     await useHandle(fh, { fresh: true });
-    toast(`saving to ${fh.name}`);
+    toast(`Saving to ${fh.name}`);
   } catch (e) {
     if (e.name !== 'AbortError') toast(e.message);
   }
@@ -637,10 +637,10 @@ function openSettings() {
       await useFontFile(rec);
       await db.set('font', rec);
       preview(); // the loaded font may change what a "font file" choice looks like
-      toast(`loaded ${file.name}. pick “font file” for headings or body`);
+      toast(`Loaded ${file.name}. Pick “font file” for headings or body`);
     } catch (e) {
       console.warn('font file not loaded', e);
-      toast('that file isn’t a font this browser can read');
+      toast('That file isn’t a font this browser can read');
     }
     refreshFontFile();
   });
@@ -661,8 +661,8 @@ function openSettings() {
 
   const fileRow = h('div', { class: 'form-section' },
     h('p', null, handle
-      ? ['syncing with ', h('b', null, handle.name), '.']
-      : canUseFiles ? 'not connected to a file. saved in this browser only.' : 'this browser can’t open files. saved in this browser only.'),
+      ? ['Syncing with ', h('b', null, handle.name)]
+      : canUseFiles ? 'Not connected to a file. Saved in this browser only' : 'This browser can’t open files. Saved in this browser only'),
     h('div', { class: 'row' },
       canUseFiles ? h('button', { onClick: () => { m.close(); openExistingFile(); } }, handle ? 'switch file…' : 'open .habits file…') : null,
       canUseFiles && !handle ? h('button', { onClick: () => { m.close(); createNewFile(); } }, 'create new file…') : null,
@@ -860,7 +860,7 @@ function render() {
   const theoryList = h('div', { class: 'theories-list' },
     theories.length
       ? h('ul', null, theories.map((c) => h('li', { class: scores[c.id] < 0 ? 'is-dead' : '' }, fullText(c))))
-      : h('p', { class: 'empty' }, 'no theories yet.'));
+      : h('p', { class: 'empty' }, 'No theories yet'));
   const handle = h('button', {
     class: 'handle',
     'aria-label': 'theories',
@@ -872,7 +872,7 @@ function render() {
     h('h1', null, 'ledger'),
     h('nav', null,
       h('button', { class: 'link', onClick: promptNewPhilosophy }, 'add new philosophy'),
-      h('button', { class: 'link', onClick: () => { if (!reorder(true)) toast('already in order'); } }, 'reorder'),
+      h('button', { class: 'link', onClick: () => { if (!reorder(true)) toast('Already in order'); } }, 'reorder'),
       h('button', { class: 'link' + (ui.showScores ? ' is-on' : ''), onClick: () => { ui.showScores = !ui.showScores; render(); } }, 'scores'),
       h('button', { class: 'link', onClick: openSettings }, 'settings')
     ),
@@ -908,17 +908,16 @@ function render() {
   if (!handle && canUseFiles && !localStorage.getItem('habit-ledger-hide-connect')) {
     root.append(
       h('p', { class: 'notice' },
-        'saved in this browser only. ',
+        'Saved in this browser only. ',
         h('button', { class: 'link', onClick: openExistingFile }, 'open your .habits file'),
-        ' to sync with obsidian, or ',
-        h('button', { class: 'link', onClick: () => { localStorage.setItem('habit-ledger-hide-connect', '1'); render(); } }, 'hide this'),
-        '.'));
+        ' to sync with Obsidian, or ',
+        h('button', { class: 'link', onClick: () => { localStorage.setItem('habit-ledger-hide-connect', '1'); render(); } }, 'hide this')));
   }
   if (handle && sync$.state === 'permission') {
     root.append(
       h('p', { class: 'notice' },
-        `the browser needs your ok to keep syncing with ${handle.name}. `,
-        h('button', { class: 'link', onClick: async () => { if (await hasPermission(true)) sync(); } }, 'reconnect')));
+        `The browser needs your OK to keep syncing with ${handle.name}. `,
+        h('button', { class: 'link', onClick: async () => { if (await hasPermission(true)) sync(); } }, 'Reconnect')));
   }
 
   const scoreList = () => {
@@ -932,7 +931,7 @@ function render() {
   };
 
   if (!cols.length) {
-    root.append(h('p', { class: 'empty' }, 'no philosophies yet. ', h('button', { class: 'link', onClick: promptNewPhilosophy }, 'add one'), '.'));
+    root.append(h('p', { class: 'empty' }, 'No philosophies yet. ', h('button', { class: 'link', onClick: promptNewPhilosophy }, 'Add one')));
     finish();
     return;
   }
@@ -1022,7 +1021,7 @@ async function start() {
     }
   } catch (e) {
     console.error(e);
-    toast('could not read saved data in this browser');
+    toast('Could not read saved data in this browser');
   }
   if (settings.autoReorder) reorder(false);
   render();
