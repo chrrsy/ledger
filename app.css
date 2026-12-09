@@ -8,7 +8,7 @@
   --yes: #bfe8c6;
   --no: #f6c1bd;
   --skip: #e6e6e6;
-  --idea: #fbe9a6;
+  --idea: #fdf4d2;
   --dead: #cfcfcf;
   --other: #dfe3f5;
   font: var(--font-size, 14px)/1.4 var(--font, ui-monospace, "Cascadia Mono", Consolas, monospace);
@@ -22,7 +22,7 @@
     --yes: #24502d;
     --no: #5c2724;
     --skip: #2c2c2c;
-    --idea: #574a17;
+    --idea: #3f3615;
     --dead: #3a3a3a;
     --other: #2c3150;
   }
@@ -244,7 +244,7 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 .type-choice.t-rule { background: var(--rule); }
 .type-choice.t-practice { background: var(--practice); }
 /* Selected: a ring in the text color (black in light mode, white in dark mode) */
-.type-choice[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--fg); }
+.type-choice[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--fg); }
 @media (hover: none) { .type-choice { min-height: 44px; } }
 /* After 🪦 until 🪽: empty squares are faintly grey */
 :root { --dead-zone: #f1f1f1; }
