@@ -72,7 +72,7 @@ const FONTS = [
 ];
 
 // A font file you loaded yourself (e.g. SimSun.ttf). It stays on this device only, in IndexedDB.
-let fileFont = null; // { name, size, face }
+let fileFont = null; // { name, size, face, families }
 async function useFontFile(rec) {
   if (fileFont) document.fonts.delete(fileFont.face);
   fileFont = null;
@@ -80,13 +80,51 @@ async function useFontFile(rec) {
   const face = new FontFace('ledger file font', rec.bytes);
   await face.load(); // throws if it isn't a font this browser can read
   document.fonts.add(face);
-  fileFont = { name: rec.name, size: rec.bytes.byteLength, face };
+  fileFont = { name: rec.name, size: rec.bytes.byteLength, face, families: fontFamilyNames(rec.bytes) };
+  applyFont();
+}
+
+/**
+ * The family names written inside a font file (e.g. "SimSun" and "宋体").
+ * If the same font is installed on this device, it's used before the loaded file: browsers drop a
+ * web font's built-in pixel (bitmap) versions, so only the installed copy keeps them.
+ */
+function fontFamilyNames(buf) {
+  const names = new Set();
+  try {
+    const v = new DataView(buf);
+    const tag = (o) => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+    const font = tag(0) === 'ttcf' ? v.getUint32(12) : 0;
+    for (let i = 0, n = v.getUint16(font + 4); i < n; i++) {
+      const rec = font + 12 + 16 * i;
+      if (tag(rec) !== 'name') continue;
+      const t = v.getUint32(rec + 8);
+      const strings = t + v.getUint16(t + 4);
+      for (let j = 0, count = v.getUint16(t + 2); j < count; j++) {
+        const e = t + 6 + 12 * j;
+        const nameId = v.getUint16(e + 6);
+        if (v.getUint16(e) !== 3 || (nameId !== 1 && nameId !== 16)) continue; // Windows-platform family names
+        const len = v.getUint16(e + 8);
+        const at = strings + v.getUint16(e + 10);
+        let s = '';
+        for (let k = 0; k < len; k += 2) s += String.fromCharCode(v.getUint16(at + k));
+        if (s.trim()) names.add(s.trim());
+      }
+    }
+  } catch {
+    // Not a font we can read the names of (e.g. WOFF2); just use the file.
+  }
+  return [...names];
 }
 const fontLabel = (id, label) =>
   id === 'file' ? (fileFont ? `font file: ${fileFont.name}` : 'font file (none loaded)') : label;
 
 function fontStack(id, custom) {
   if (id === 'custom') return custom ? `"${custom.replace(/"/g, '')}", ui-monospace, monospace` : FONTS[0][2];
+  if (id === 'file' && fileFont) {
+    // The installed copy first (keeps pixel versions), then the loaded file.
+    return [...fileFont.families.map((f) => `"${f.replace(/"/g, '')}"`), '"ledger file font"', 'ui-monospace', 'monospace'].join(', ');
+  }
   return (FONTS.find((f) => f[0] === id) || FONTS[0])[2];
 }
 
@@ -586,6 +624,7 @@ function openSettings() {
       const rec = { name: file.name, bytes: await file.arrayBuffer() };
       await useFontFile(rec);
       await db.set('font', rec);
+      preview(); // the loaded font may change what a "font file" choice looks like
       toast(`loaded ${file.name}. pick “font file” for headings or body`);
     } catch (e) {
       console.warn('font file not loaded', e);
