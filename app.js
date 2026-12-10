@@ -1095,11 +1095,35 @@ function philosophyLists(cols, scores) {
       .map(({ c }) => c);
     if (!items.length) continue;
     box.append(h('section', { class: `list-${type}` },
-      h('h2', null, title),
-      h('ul', null, items.map((c) => h('li', { class: scores[c.id] < 0 ? 'is-dead' : '' }, fullText(c))))));
+      h('h2', null, h('span', null, title)),
+      h('ul', null, items.map((c) => philosophyItem(c, scores[c.id] < 0)))));
   }
   if (!box.children.length) box.append(h('p', { class: 'empty' }, 'No philosophies yet'));
   return box;
+}
+
+/** "Nickname: Full text. 03/14, 06/02" - the dates are when it was added and each time it was revived. */
+function philosophyItem(c, dead) {
+  const text = fullText(c);
+  const sentence = text === c.name ? '' : /[.!?]$/.test(text) ? text : `${text}.`;
+  const dates = [];
+  if (c.created) dates.push(c.created);
+  for (const key of Object.keys(data.entries).sort()) {
+    const v = data.entries[key][c.id];
+    if (v && sameSymbol(splitCell(v).symbol, REVIVED)) dates.push(key);
+  }
+  return h('li', { class: dead ? 'is-dead' : '' },
+    h('strong', null, sentence ? `${c.name}:` : c.name),
+    sentence ? ` ${sentence}` : '',
+    dates.length ? ' ' : '',
+    dates.length ? h('span', { class: 'list-dates' }, dates.map(listDate).join(', ')) : '');
+}
+
+/** mm/dd within the last year, 'yy/mm before that. */
+function listDate(key) {
+  const [y, m, d] = key.split('-');
+  const yearAgo = addDays(ui.today, -365);
+  return key > yearAgo ? `${m}/${d}` : `'${y.slice(2)}/${m}`;
 }
 
 function barNav() {

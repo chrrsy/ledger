@@ -96,6 +96,8 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
   writing-mode: vertical-rl; transform: rotate(180deg);
   display: inline-block; max-height: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* Bottom-to-top text drawn directly: the rotate(180deg) fallback can land on half pixels and blur */
+@supports (writing-mode: sideways-lr) { .grid th.col span { writing-mode: sideways-lr; transform: none; } }
 .grid th.col:hover span, .grid th.col.is-open span { text-decoration: underline; }
 .grid th.col.is-idle, .grid th.col.is-abandoned { color: var(--muted); }
 .grid th.col.is-abandoned span { text-decoration: line-through; }
@@ -282,6 +284,11 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 /* Rules, practices and theories: separate lists, in the drawer (phone) or the side panel (PC) */
 .philosophy-lists section + section { margin-top: 14px; }
 .philosophy-lists h2 { font-size: 1em; margin: 0 0 6px; font-weight: bold; }
+/* headings highlighted in their type's heading color; theories stay plain */
+.philosophy-lists h2 span { padding: 1px 5px; margin-left: -5px; border-radius: 3px; }
+.list-rule h2 span { background: var(--rule); }
+.list-practice h2 span { background: var(--practice); }
+.philosophy-lists .list-dates { color: var(--muted); }
 .philosophy-lists ul { margin: 0; padding-left: 1.2em; }
 .philosophy-lists li { margin: 0 0 6px; }
 .philosophy-lists li.is-dead { color: var(--muted); text-decoration: line-through; }
@@ -301,7 +308,7 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 .main .grid-wrap { flex: 1 1 0; min-width: 0; width: auto; }
 .side {
   flex: none; width: 320px; max-width: 40%; overflow-y: auto; overscroll-behavior: contain;
-  border-left: 1px solid var(--line); margin-left: 16px; padding: 0 4px 12px 16px;
+  border-left: 1px solid var(--line); margin-left: 16px; padding: 14px 4px 12px 16px;
 }
 /* No drawer caret on wide screens, so the bar doesn't need the extra room above the title */
 @media (min-width: 800px) { .bar { padding-top: 12px; } }
