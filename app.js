@@ -1129,6 +1129,15 @@ function listDate(key) {
   return key > yearAgo ? `${m}/${d}` : `'${y.slice(2)}/${m}`;
 }
 
+// A column label reads bottom to top. Text drawn sideways by the font system gets hinted
+// along the wrong axis on Windows, which squeezes fonts like Georgia. So the visible copy is
+// drawn flat and turned as a finished image; an invisible sideways copy gives the cell its size.
+function columnLabel(text) {
+  return h('span', { class: 'col-label' },
+    h('span', { class: 'col-sizer', 'aria-hidden': 'true' }, text),
+    h('span', { class: 'col-text' }, text));
+}
+
 function barNav() {
   return h('nav', null,
     h('button', { class: 'link', onClick: promptNewPhilosophy }, 'add new philosophy'),
@@ -1257,7 +1266,7 @@ function render() {
       role: 'button',
       'aria-haspopup': 'dialog',
       title: fullText(col),
-    }, h('span', null, col.name));
+    }, columnLabel((col.pinned ? '* ' : '') + col.name));
     th.addEventListener('click', () => openColumnPopover(th, col));
     th.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openColumnPopover(th, col); } });
     headRow.append(th);

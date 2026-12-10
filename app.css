@@ -93,16 +93,22 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
   width: var(--sq); max-width: var(--sq); padding: 4px 0;
   font-weight: normal; cursor: pointer;
 }
-.grid th.col span {
-  writing-mode: vertical-rl; transform: rotate(180deg);
-  display: inline-block; max-height: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+/* Column labels, bottom to top. The sizer is the label laid out sideways (invisible), so the
+   cell is exactly as tall as the text up to 11em. The visible copy is ordinary flat text, cut
+   off with "..." at the same 11em, turned -90deg on its own layer so its letters are drawn
+   flat and keep their real shapes. */
+.grid th.col .col-label { display: inline-block; position: relative; vertical-align: bottom; line-height: 1.3; }
+.grid th.col .col-sizer {
+  display: block; visibility: hidden; writing-mode: vertical-rl;
+  max-height: 11em; overflow: hidden; white-space: nowrap;
 }
-/* Bottom-to-top text drawn directly: the rotate(180deg) fallback can land on half pixels and blur */
-@supports (writing-mode: sideways-lr) { .grid th.col span { writing-mode: sideways-lr; transform: none; } }
-.grid th.col:hover span, .grid th.col.is-open span { text-decoration: underline; }
+.grid th.col .col-text {
+  position: absolute; left: 0; top: 100%; transform-origin: 0 0; transform: rotate(-90deg); will-change: transform;
+  max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.grid th.col:hover .col-text, .grid th.col.is-open .col-text { text-decoration: underline; }
 .grid th.col.is-idle, .grid th.col.is-abandoned { color: var(--muted); }
-.grid th.col.is-abandoned span { text-decoration: line-through; }
-.grid th.col.is-pinned span::before { content: "* "; }
+.grid th.col.is-abandoned .col-text { text-decoration: line-through; }
 
 .grid th.date { border-left: none; padding: 0 8px 0 0; text-align: right; font-weight: normal; color: var(--muted); white-space: nowrap; }
 .grid thead th.date { border: none; box-shadow: none; }
@@ -152,7 +158,6 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 /* Heading font: the title, the row (date) names and the column labels. */
 .grid th.date, .grid th.col { font-family: var(--heading-font, inherit); font-size: var(--heading-size, inherit); line-height: 1; }
 /* sideways labels: line-height is their width, so 1 shaved off letter tops and descenders */
-.grid th.col span { line-height: 1.3; overflow: visible; overflow-y: clip; } /* clip only along the label (for "..."), never across it */
 
 .fonts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .font-group { display: grid; gap: 6px; align-content: start; }
