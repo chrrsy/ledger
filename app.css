@@ -48,7 +48,7 @@ button.link.is-on { font-weight: bold; }
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 20px;
   background: var(--bg); border-top: 1px solid var(--line);
-  padding: 20px max(12px, env(safe-area-inset-right)) calc(max(10px, env(safe-area-inset-bottom)) + 14px) max(12px, env(safe-area-inset-left));
+  padding: 24px max(12px, env(safe-area-inset-right)) calc(max(10px, env(safe-area-inset-bottom)) + 14px) max(12px, env(safe-area-inset-left));
 }
 h1 { font-size: 1em; margin: 0; }
 nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
@@ -264,11 +264,11 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 /* a small chevron: points up while closed (swipe up), down while open (swipe down) */
 /* two stacked chevrons */
 .handle::before, .handle::after {
-  content: ""; position: absolute; left: 50%; top: 6px; width: 7px; height: 7px;
+  content: ""; position: absolute; left: 50%; top: 10px; width: 7px; height: 7px;
   border-left: 1.5px solid var(--muted); border-top: 1.5px solid var(--muted);
   transform: translateX(-50%) rotate(45deg); transition: transform 300ms ease;
 }
-.handle::after { top: 11px; }
+.handle::after { top: 15px; }
 .bar.is-open .handle::before, .bar.is-open .handle::after { transform: translateX(-50%) translateY(-3px) rotate(225deg); }
 .theories {
   order: 9; flex-basis: 100%; height: 0; overflow: hidden;
