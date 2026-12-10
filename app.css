@@ -70,9 +70,9 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 }
 .grid td.cell:hover { outline: 2px solid var(--fg); outline-offset: -2px; }
 /* Month markers: a line where a month starts, and its name just right of the grid */
-.grid tr.month-start > th, .grid tr.month-start > td.cell { border-top: 2px solid var(--fg); }
+.grid tr.month-start > th, .grid tr.month-start > td.cell { border-top: 2px solid var(--line); }
 .grid td.month-mark { border: none; padding: 0 0 0 8px; white-space: nowrap; vertical-align: top; }
-.grid td.month-mark span { display: block; transform: translateY(-50%); font-family: var(--heading-font, inherit); color: var(--fg); line-height: 1; }
+.grid td.month-mark span { display: block; transform: translateY(-50%); font-family: var(--heading-font, inherit); color: var(--line); line-height: 1; }
 .k-yes { background: var(--yes); }
 .k-no { background: var(--no); }
 .k-skip { background: var(--skip); }
