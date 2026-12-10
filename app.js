@@ -1106,11 +1106,13 @@ function philosophyLists(cols, scores) {
 function philosophyItem(c, dead) {
   const text = fullText(c);
   const sentence = text === c.name ? '' : /[.!?]$/.test(text) ? text : `${text}.`;
-  const dates = [];
-  if (c.created) dates.push(c.created);
-  for (const key of Object.keys(data.entries).sort()) {
-    const v = data.entries[key][c.id];
-    if (v && sameSymbol(splitCell(v).symbol, REVIVED)) dates.push(key);
+  // Started: the earlier of when it was created and its first entry (entries can be filled in
+  // for days before it was added). Then each 🪽 revival, without repeating a date.
+  const keys = Object.keys(data.entries).filter((k) => data.entries[k][c.id]).sort();
+  const start = [c.created, keys[0]].filter(Boolean).sort()[0];
+  const dates = start ? [start] : [];
+  for (const key of keys) {
+    if (sameSymbol(splitCell(data.entries[key][c.id]).symbol, REVIVED) && !dates.includes(key)) dates.push(key);
   }
   // The nickname opens the same edit / pin / kill / delete popover as the column heading.
   const name = h('button', { type: 'button', class: 'list-name' }, c.name);
