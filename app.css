@@ -151,6 +151,8 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 
 /* Heading font: the title, the row (date) names and the column labels. */
 .grid th.date, .grid th.col { font-family: var(--heading-font, inherit); font-size: var(--heading-size, inherit); line-height: 1; }
+/* sideways labels: line-height is their width, so 1 shaved off letter tops and descenders */
+.grid th.col span { line-height: 1.3; }
 
 .fonts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .font-group { display: grid; gap: 6px; align-content: start; }
