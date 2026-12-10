@@ -174,6 +174,8 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 #app { height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; }
 .grid-wrap { flex: 1 1 0; min-height: 0; max-width: 100%; overflow: auto; overscroll-behavior: contain; }
 .bar .sync { margin-left: auto; }
+/* The links sit above the caret's tap zone, so a tap on one still hits it */
+.bar nav, .bar .sync { position: relative; z-index: 1; }
 @media (max-width: 600px) {
   /* two lines on a phone: "ledger" and sync status on top, the actions below */
   .bar nav { order: 3; flex-basis: 100%; gap: 6px 16px; }
@@ -256,8 +258,8 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 /* Theory drawer: hidden under the bar; swipe up on the bar to reveal it */
 .bar { touch-action: none; } /* swipes on the bar work the drawer instead of scrolling */
 .handle {
-  position: absolute; top: 0; left: 0; right: 0; /* the whole strip above the title is the tap zone */
-  height: 20px; padding: 0; border: none; background: none; cursor: pointer;
+  position: absolute; top: 0; left: 0; right: 0; /* the strip above the title and the title row below it */
+  height: 46px; padding: 0; border: none; background: none; cursor: pointer;
 }
 /* a small chevron: points up while closed (swipe up), down while open (swipe down) */
 .handle::before {
