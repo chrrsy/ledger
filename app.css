@@ -262,12 +262,14 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
   height: 46px; padding: 0; border: none; background: none; cursor: pointer;
 }
 /* a small chevron: points up while closed (swipe up), down while open (swipe down) */
-.handle::before {
-  content: ""; position: absolute; left: 50%; top: 9px; width: 7px; height: 7px;
+/* two stacked chevrons */
+.handle::before, .handle::after {
+  content: ""; position: absolute; left: 50%; top: 6px; width: 7px; height: 7px;
   border-left: 1.5px solid var(--muted); border-top: 1.5px solid var(--muted);
   transform: translateX(-50%) rotate(45deg); transition: transform 300ms ease;
 }
-.bar.is-open .handle::before { transform: translateX(-50%) translateY(-3px) rotate(225deg); }
+.handle::after { top: 11px; }
+.bar.is-open .handle::before, .bar.is-open .handle::after { transform: translateX(-50%) translateY(-3px) rotate(225deg); }
 .theories {
   order: 9; flex-basis: 100%; height: 0; overflow: hidden;
   transition: height 300ms cubic-bezier(0.2, 0.8, 0.2, 1), margin-top 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -277,10 +279,13 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
   height: 100%; overflow: auto; overscroll-behavior: contain; touch-action: pan-y;
   border-top: 1px solid var(--line); padding: 8px 0 0;
 }
-.theories-list ul { margin: 0; padding-left: 1.2em; }
-.theories-list li { margin: 0 0 6px; }
-.theories-list li.is-dead { color: var(--muted); text-decoration: line-through; }
-.theories-list .empty { margin: 0; }
+/* Rules, practices and theories: separate lists, in the drawer (phone) or the side panel (PC) */
+.philosophy-lists section + section { margin-top: 14px; }
+.philosophy-lists h2 { font-size: 1em; margin: 0 0 6px; font-weight: bold; }
+.philosophy-lists ul { margin: 0; padding-left: 1.2em; }
+.philosophy-lists li { margin: 0 0 6px; }
+.philosophy-lists li.is-dead { color: var(--muted); text-decoration: line-through; }
+.philosophy-lists .empty { margin: 0; }
 /* the grid grows and shrinks in step with the drawer */
 #app.drawer-moving { transition: padding-bottom 300ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 .theories { margin-top: -6px; } /* cancel the bar's row gap while closed */
@@ -289,3 +294,14 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 /* The app's symbols, drawn as Twemoji images so every device shows the same ones */
 .emoji { width: 1.15em; height: 1.15em; vertical-align: -0.2em; display: inline-block; pointer-events: none; -webkit-user-drag: none; }
 .grid td.cell .emoji { vertical-align: middle; }
+
+/* Wide screens (a PC): the grid on the left, a divider, and the lists on the right.
+   Each side scrolls on its own. */
+.main { flex: 1 1 0; min-height: 0; align-self: stretch; width: 100%; display: flex; }
+.main .grid-wrap { flex: 1 1 0; min-width: 0; width: auto; }
+.side {
+  flex: none; width: 320px; max-width: 40%; overflow-y: auto; overscroll-behavior: contain;
+  border-left: 1px solid var(--line); margin-left: 16px; padding: 0 4px 12px 16px;
+}
+/* No drawer caret on wide screens, so the bar doesn't need the extra room above the title */
+@media (min-width: 800px) { .bar { padding-top: 12px; } }

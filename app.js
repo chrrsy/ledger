@@ -966,7 +966,7 @@ function renderSync() {
 const DRAWER_MS = 300;
 
 function setDrawer(open) {
-  if (ui.theoriesOpen === open) return;
+  if (ui.theoriesOpen === open || WIDE.matches) return; // no drawer on wide screens
   const bar = document.querySelector('.bar');
   const wrap = document.querySelector('.grid-wrap');
   if (!bar) return;
@@ -1060,11 +1060,49 @@ function dragToScroll(wrap, table) {
   });
 }
 
+// Wide screens (a PC) show the lists beside the grid; narrow ones (a phone) use the drawer.
+const WIDE = matchMedia('(min-width: 800px)');
+WIDE.addEventListener('change', () => {
+  ui.theoriesOpen = false;
+  document.documentElement.style.removeProperty('--panel-h');
+  render();
+});
+
+const LIST_TYPES = [['rule', 'rules'], ['practice', 'practices'], ['theory', 'theories']];
+
+/** Rules, practices and theories as separate lists, each most active first. */
+function philosophyLists(cols, scores) {
+  const box = h('div', { class: 'philosophy-lists' });
+  for (const [type, title] of LIST_TYPES) {
+    const items = cols
+      .map((c, i) => ({ c, i }))
+      .filter(({ c }) => typeOf(c) === type)
+      .sort((a, b) => scores[b.c.id] - scores[a.c.id] || a.i - b.i)
+      .map(({ c }) => c);
+    if (!items.length) continue;
+    box.append(h('section', { class: `list-${type}` },
+      h('h2', null, title),
+      h('ul', null, items.map((c) => h('li', { class: scores[c.id] < 0 ? 'is-dead' : '' }, fullText(c))))));
+  }
+  if (!box.children.length) box.append(h('p', { class: 'empty' }, 'No philosophies yet'));
+  return box;
+}
+
+function barNav() {
+  return h('nav', null,
+    h('button', { class: 'link', onClick: promptNewPhilosophy }, 'add new philosophy'),
+    h('button', { class: 'link', onClick: () => { if (!reorder(true)) toast('Already in order'); } }, 'reorder'),
+    h('button', { class: 'link' + (ui.showScores ? ' is-on' : ''), onClick: () => { ui.showScores = !ui.showScores; render(); } }, 'scores'),
+    h('button', { class: 'link', onClick: openSettings }, 'settings'));
+}
+
 function render() {
   // The grid scrolls on its own; keep its position measured from the bottom so today stays put.
   const wrapOld = root.querySelector('.grid-wrap');
   const scrollLeft = wrapOld ? wrapOld.scrollLeft : 0;
   const fromBottom = wrapOld ? wrapOld.scrollHeight - wrapOld.scrollTop : 0;
+  const sideOld = root.querySelector(".side");
+  const sideTop = sideOld ? sideOld.scrollTop : 0;
   if (floating && !floating.el.isConnected) floating = null;
   closeFloating();
   root.replaceChildren();
@@ -1081,34 +1119,33 @@ function render() {
       if (await hasPermission(true)) sync();
     },
   });
-  // Theory drawer: every theory, most active first, dead ones struck through at the end.
-  const theories = cols
-    .map((c, i) => ({ c, i }))
-    .filter(({ c }) => typeOf(c) === 'theory')
-    .sort((a, b) => scores[b.c.id] - scores[a.c.id] || a.i - b.i)
-    .map(({ c }) => c);
-  const theoryList = h('div', { class: 'theories-list' },
-    theories.length
-      ? h('ul', null, theories.map((c) => h('li', { class: scores[c.id] < 0 ? 'is-dead' : '' }, fullText(c))))
-      : h('p', { class: 'empty' }, 'No theories yet'));
-  const drawerBtn = h('button', {
-    class: 'handle',
-    'aria-label': 'theories',
-    'aria-expanded': String(ui.theoriesOpen),
-    onClick: () => setDrawer(!ui.theoriesOpen),
-  });
-  const bar = h('header', { class: 'bar' + (ui.theoriesOpen ? ' is-open' : '') },
-    drawerBtn,
-    h('h1', null, 'ledger'),
-    h('nav', null,
-      h('button', { class: 'link', onClick: promptNewPhilosophy }, 'add new philosophy'),
-      h('button', { class: 'link', onClick: () => { if (!reorder(true)) toast('Already in order'); } }, 'reorder'),
-      h('button', { class: 'link' + (ui.showScores ? ' is-on' : ''), onClick: () => { ui.showScores = !ui.showScores; render(); } }, 'scores'),
-      h('button', { class: 'link', onClick: openSettings }, 'settings')
-    ),
-    syncBtn,
-    h('div', { class: 'theories', 'aria-hidden': String(!ui.theoriesOpen) }, theoryList));
-  drawerGestures(bar, theoryList);
+  // The philosophy lists: rules, practices and theories, each most active first, dead ones
+  // struck through at the end. On a phone they're in the drawer under the bar; on a wide
+  // screen they're in a panel to the right of the grid.
+  const lists = philosophyLists(cols, scores);
+  const wide = WIDE.matches;
+  let bar;
+  if (wide) {
+    bar = h('header', { class: 'bar' },
+      h('h1', null, 'ledger'),
+      barNav(),
+      syncBtn);
+  } else {
+    const drawerList = h('div', { class: 'theories-list' }, lists);
+    const drawerBtn = h('button', {
+      class: 'handle',
+      'aria-label': 'philosophies',
+      'aria-expanded': String(ui.theoriesOpen),
+      onClick: () => setDrawer(!ui.theoriesOpen),
+    });
+    bar = h('header', { class: 'bar' + (ui.theoriesOpen ? ' is-open' : '') },
+      drawerBtn,
+      h('h1', null, 'ledger'),
+      barNav(),
+      syncBtn,
+      h('div', { class: 'theories', 'aria-hidden': String(!ui.theoriesOpen) }, drawerList));
+    drawerGestures(bar, drawerList);
+  }
   const finish = () => {
     root.append(bar);
     ui.barBaseH = bar.offsetHeight - (ui.theoriesOpen ? ui.panelH : 0);
@@ -1230,7 +1267,14 @@ function render() {
   const wrap = h('div', { class: 'grid-wrap' }, table);
   dragToScroll(wrap, table);
   loadOlderOnScroll(wrap);
-  root.append(wrap);
+  if (wide) {
+    // Grid on the left, the lists on the right; each side scrolls on its own.
+    const side = h('aside', { class: 'side' }, lists);
+    root.append(h('div', { class: 'main' }, wrap, side));
+    side.scrollTop = sideTop;
+  } else {
+    root.append(wrap);
+  }
   const list = scoreList();
   if (list) root.append(list);
   finish();
