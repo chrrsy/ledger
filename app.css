@@ -285,5 +285,5 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 .bar.is-open .theories { margin-top: 6px; }
 
 /* The app's symbols, drawn as Twemoji images so every device shows the same ones */
-img.emoji { width: 1.15em; height: 1.15em; vertical-align: -0.2em; display: inline-block; pointer-events: none; -webkit-user-drag: none; }
-.grid td.cell img.emoji { vertical-align: middle; }
+.emoji { width: 1.15em; height: 1.15em; vertical-align: -0.2em; display: inline-block; pointer-events: none; -webkit-user-drag: none; }
+.grid td.cell .emoji { vertical-align: middle; }

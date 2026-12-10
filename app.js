@@ -195,9 +195,30 @@ const EMOJI_FILES = {
 const EMOJI_RE = new RegExp(`(${Object.keys(EMOJI_FILES).join('|')})\\uFE0F?`, 'gu');
 
 /** One symbol as an image (the symbol itself is the alt text, so copying and screen readers still work). */
+// The SVGs are loaded once and copied into the page as inline <svg>, not <img>: an inline copy
+// draws in the same frame, while a new <img> can flash blank on iOS each time the grid redraws.
+const emojiSvgs = new Map(); // file -> parsed <svg>
+
+async function loadEmoji() {
+  await Promise.all(Object.values(EMOJI_FILES).map(async (file) => {
+    try {
+      const text = await (await fetch(`emoji/${file}.svg`)).text();
+      const svg = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+      if (svg && svg.nodeName === 'svg') emojiSvgs.set(file, document.importNode(svg, true));
+    } catch (e) { /* falls back to <img> */ }
+  }));
+}
+
 function emojiImg(sym) {
   const file = EMOJI_FILES[String(sym).replace(/️/g, '')];
-  return file ? h('img', { class: 'emoji', src: `emoji/${file}.svg`, alt: sym, draggable: 'false' }) : String(sym);
+  if (!file) return String(sym);
+  const svg = emojiSvgs.get(file);
+  if (!svg) return h('img', { class: 'emoji', src: `emoji/${file}.svg`, alt: sym, draggable: 'false' });
+  const copy = svg.cloneNode(true);
+  copy.setAttribute('class', 'emoji');
+  copy.setAttribute('role', 'img');
+  copy.setAttribute('aria-label', sym);
+  return copy;
 }
 
 /** Text with the app's symbols swapped for images. */
@@ -1222,6 +1243,7 @@ function render() {
 async function start() {
   applyFont();
   db.get('font').then(useFontFile).catch((e) => console.warn('saved font file not loaded', e));
+  const emojiReady = loadEmoji(); // quick: the files are in the offline cache
   try {
     const [localText, base, savedHandle, savedGithub] = await Promise.all([db.get('local'), db.get('base'), db.get('handle'), db.get('github')]);
     if (localText) data = parseData(localText);
@@ -1237,6 +1259,8 @@ async function start() {
     console.error(e);
     toast('Could not read saved data in this browser');
   }
+  // Draw with the symbols ready, but never wait more than a moment for them.
+  await Promise.race([emojiReady, new Promise((r) => setTimeout(r, 1500))]);
   if (settings.autoReorder) reorder(false);
   render();
   if (connected()) {
