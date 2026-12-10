@@ -1138,6 +1138,14 @@ function columnLabel(text) {
     h('span', { class: 'col-text' }, text));
 }
 
+const MONTHS = ['Jan.', 'Feb.', 'Mar.', 'Apr.', 'May', 'Jun.', 'Jul.', 'Aug.', 'Sep.', 'Oct.', 'Nov.', 'Dec.'];
+/** "Dec." for a month marker; January also gets its year: "Jan. '27". */
+function monthLabel(key) {
+  const [y, m] = key.split('-');
+  const name = MONTHS[Number(m) - 1];
+  return m === '01' ? `${name} '${y.slice(2)}` : name;
+}
+
 function barNav() {
   return h('nav', null,
     h('button', { class: 'link', onClick: promptNewPhilosophy }, 'add new philosophy'),
@@ -1307,6 +1315,11 @@ function render() {
         td.addEventListener(ev, (e) => { if (ev !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 4) clearTimeout(timer); });
       }
       tr.append(td);
+    }
+    // A new month starts here: a line above the row, and the month's name to the right of it.
+    if (date.endsWith('-01') && date !== dates[0]) {
+      tr.classList.add('month-start');
+      tr.append(h('td', { class: 'month-mark', 'aria-hidden': 'true' }, h('span', null, monthLabel(date))));
     }
     body.append(tr);
   }
