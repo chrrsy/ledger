@@ -627,7 +627,9 @@ async function sync() {
         return;
       }
       const base = baseText ? parseData(baseText) : null;
-      const merged = merge3(base, data, remote);
+      // Merge a snapshot: edits made while the write is in flight must not be lost.
+      const localText = serialize(data);
+      let merged = merge3(base, parseData(localText), remote);
       const out = serialize(merged);
       if (out !== serialize(remote) || (github && !sha)) {
         if (github) {
@@ -645,7 +647,13 @@ async function sync() {
       }
       if (github) { githubSha = sha; lastGithubCheck = Date.now(); }
       else lastModified = (await handle.getFile()).lastModified;
-      const changedHere = out !== serialize(data);
+      let changedHere = out !== localText;
+      if (serialize(data) !== localText) {
+        // Edited during the sync: keep those edits on top of what was just written, and sync again.
+        merged = merge3(parseData(localText), data, merged);
+        syncAgain = true;
+        changedHere = true;
+      }
       data = merged;
       baseText = out;
       await Promise.all([persistLocal(), db.set('base', baseText)]);
