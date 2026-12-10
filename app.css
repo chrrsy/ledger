@@ -277,7 +277,7 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 .bar.is-open .theories { height: var(--panel-h, 30vh); }
 .theories-list {
   height: 100%; overflow: auto; overscroll-behavior: contain; touch-action: pan-y;
-  border-top: 1px solid var(--line); padding: 8px 0 0;
+  border-top: 1px solid var(--line); padding: 14px 0 0;
 }
 /* Rules, practices and theories: separate lists, in the drawer (phone) or the side panel (PC) */
 .philosophy-lists section + section { margin-top: 14px; }
@@ -289,7 +289,7 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 /* the grid grows and shrinks in step with the drawer */
 #app.drawer-moving { transition: padding-bottom 300ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 .theories { margin-top: -6px; } /* cancel the bar's row gap while closed */
-.bar.is-open .theories { margin-top: 6px; }
+.bar.is-open .theories { margin-top: 10px; }
 
 /* The app's symbols, drawn as Twemoji images so every device shows the same ones */
 .emoji { width: 1.15em; height: 1.15em; vertical-align: -0.2em; display: inline-block; pointer-events: none; -webkit-user-drag: none; }
