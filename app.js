@@ -1112,8 +1112,11 @@ function philosophyItem(c, dead) {
     const v = data.entries[key][c.id];
     if (v && sameSymbol(splitCell(v).symbol, REVIVED)) dates.push(key);
   }
+  // The nickname opens the same edit / pin / kill / delete popover as the column heading.
+  const name = h('button', { type: 'button', class: 'list-name' }, c.name);
+  name.addEventListener('click', (e) => { e.stopPropagation(); openColumnPopover(name, c); });
   return h('li', { class: dead ? 'is-dead' : '' },
-    h('strong', null, sentence ? `${c.name}:` : c.name),
+    h('strong', null, name, sentence ? ':' : ''),
     sentence ? ` ${sentence}` : '',
     dates.length ? ' ' : '',
     dates.length ? h('span', { class: 'list-dates' }, dates.map(listDate).join(', ')) : '');
