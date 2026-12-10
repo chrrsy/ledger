@@ -466,14 +466,20 @@ function openColumnPopover(th, col) {
   const meta = [typeOf(col)];
   if (col.created) meta.push(`added ${prettyDate(col.created).toLowerCase()}`);
   meta.push(score < 0 ? 'dead' : `activity ${score.toFixed(2)}`);
-  const action = (label, fn) => h('button', { onClick: () => { closeFloating(); fn(); } }, label);
+  // A sync swaps in a fresh copy of the data, so always act on the current philosophy
+  // with this id, not on the object this heading was drawn from.
+  const live = () => data.columns.find((c) => c.id === col.id);
+  const gone = () => toast('That philosophy was removed on another device');
+  const action = (label, fn) => h('button', { onClick: () => { closeFloating(); const c = live(); if (c) fn(c); else gone(); } }, label);
   const pop = h('div', { class: 'popover', role: 'dialog', 'aria-label': col.name },
     h('div', { class: 'popover-name' }, col.name),
     h('div', { class: 'popover-text' }, fullText(col)),
     h('div', { class: 'popover-meta' }, meta.join(' - ')),
     h('div', { class: 'popover-actions' },
-      action('edit', () =>
-        philosophyModal({ title: 'edit philosophy', text: fullText(col), nickname: col.name, type: typeOf(col) }, ({ text, nickname, type }) => {
+      action('edit', (cur) =>
+        philosophyModal({ title: 'edit philosophy', text: fullText(cur), nickname: cur.name, type: typeOf(cur) }, ({ text, nickname, type }) => {
+          const col = live(); // a sync may have run while the dialog was open
+          if (!col) { gone(); return; }
           const f = columnFields(data, nickname || col.name, text, col);
           if (f.error === 'duplicate') { toast("There's already a philosophy with that nickname"); return; }
           if (f.error) return;
@@ -483,13 +489,13 @@ function openColumnPopover(th, col) {
           else delete col.text;
           changed();
         })),
-      action(col.pinned ? 'unpin' : 'pin', () => {
+      action(col.pinned ? 'unpin' : 'pin', (col) => {
         if (col.pinned) delete col.pinned;
         else col.pinned = true;
         changed();
       }),
       score >= 0 ? action('kill', () => setValue(ui.today, col, DEAD)) : action('revive', () => setValue(ui.today, col, '🪽')),
-      action('delete', () =>
+      action('delete', (col) =>
         confirmModal(`Delete "${col.name}"`, 'This removes the philosophy and every entry in it', 'delete', () => {
           deleteColumn(data, col.id);
           changed();
