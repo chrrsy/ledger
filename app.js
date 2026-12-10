@@ -477,12 +477,20 @@ function openColumnPopover(th, col) {
 }
 
 // ---------------------------------------------------------------------------
-// File sync (File System Access API: Edge/Chrome on desktop)
+// Sync: one place the data lives besides this device. Either a GitHub repository
+// (works everywhere, including the iPhone) or a local file (Edge/Chrome on a PC).
+// Every sync reads it, merges with this device's copy, and writes back if anything changed.
 // ---------------------------------------------------------------------------
 
 let syncing = false;
 let syncAgain = false;
 let syncTimer;
+let github = null; // { repo: 'owner/name', path: 'ledger.json', token }
+let githubSha = null; // version of the GitHub file as of the last sync
+let lastGithubCheck = 0;
+
+const connected = () => !!(github || handle);
+const syncName = () => (github ? `${github.repo}/${github.path}` : handle ? handle.name : '');
 
 function setSync(state, message = '') {
   sync$.state = state;
@@ -492,12 +500,13 @@ function setSync(state, message = '') {
 }
 
 function scheduleSync(delay = 700) {
-  if (!handle) return;
+  if (!connected()) return;
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => sync(), delay);
 }
 
 async function hasPermission(interactive) {
+  if (github) return true;
   if (!handle) return false;
   const opts = { mode: 'readwrite' };
   if ((await handle.queryPermission(opts)) === 'granted') return true;
@@ -506,40 +515,122 @@ async function hasPermission(interactive) {
   return false;
 }
 
+// --- GitHub (contents API) --------------------------------------------------
+
+class GitHubError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+async function githubFetch(path, options = {}) {
+  const res = await fetch(`https://api.github.com/${path}`, Object.assign({ cache: 'no-store' }, options, {
+    headers: Object.assign({
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${github.token}`,
+      'X-GitHub-Api-Version': '2022-11-28',
+    }, options.headers || {}),
+  }));
+  if (res.ok) return res.json();
+  let detail = '';
+  try { detail = (await res.json()).message || ''; } catch (e) { /* not JSON */ }
+  throw new GitHubError(res.status, detail || res.statusText);
+}
+
+const contentsPath = (g) => `repos/${g.repo}/contents/${g.path.split('/').map(encodeURIComponent).join('/')}`;
+
+function toBase64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+function fromBase64(b64) {
+  const bin = atob(String(b64).replace(/\s/g, ''));
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+}
+
+/** The file's text and version, or empty text and no version if it doesn't exist yet. */
+async function githubRead() {
+  try {
+    const f = await githubFetch(contentsPath(github));
+    return { text: fromBase64(f.content || ''), sha: f.sha };
+  } catch (e) {
+    if (e.status === 404) return { text: '', sha: null };
+    throw e;
+  }
+}
+
+/** Write the file; returns the new version. Fails with status 409/422 if it changed meanwhile. */
+async function githubWrite(text, sha) {
+  const now = new Date();
+  const stamp = `${dateKey(now)} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const body = { message: `ledger: ${stamp}`, content: toBase64(text) };
+  if (sha) body.sha = sha;
+  const res = await githubFetch(contentsPath(github), { method: 'PUT', body: JSON.stringify(body) });
+  return res.content.sha;
+}
+
+function githubProblem(e) {
+  if (e.status === 401) return 'GitHub rejected the token. It may have expired. Enter a new one in settings';
+  if (e.status === 403) return "The token can't write to that repository. Check its permissions in settings";
+  if (e.status === 404) return 'GitHub repository not found. Check the name and the token in settings';
+  return `GitHub: ${e.message}`;
+}
+
+// --- the sync itself ----------------------------------------------------------
+
 async function sync() {
-  if (!handle) return;
+  if (!connected()) return;
   if (syncing) { syncAgain = true; return; }
   syncing = true;
   try {
     if (!(await hasPermission(false))) return;
     setSync('syncing');
-    const file = await handle.getFile();
-    const text = await file.text();
-    let remote;
-    try {
-      remote = parseData(text);
-    } catch (e) {
-      setSync('error', `${handle.name} isn't valid JSON, so it wasn't changed. Fix it in another editor`);
+    // Someone else may write between our read and write (GitHub only); then read and merge again.
+    for (let attempt = 0; ; attempt++) {
+      let text;
+      let sha = null;
+      if (github) ({ text, sha } = await githubRead());
+      else text = await (await handle.getFile()).text();
+      let remote;
+      try {
+        remote = parseData(text);
+      } catch (e) {
+        setSync('error', `${syncName()} isn't valid JSON, so it wasn't changed. Fix it in another editor`);
+        return;
+      }
+      const base = baseText ? parseData(baseText) : null;
+      const merged = merge3(base, data, remote);
+      const out = serialize(merged);
+      if (out !== serialize(remote) || (github && !sha)) {
+        if (github) {
+          try {
+            sha = await githubWrite(out, sha);
+          } catch (e) {
+            if ((e.status === 409 || e.status === 422) && attempt < 3) continue;
+            throw e;
+          }
+        } else {
+          const w = await handle.createWritable();
+          await w.write(out);
+          await w.close();
+        }
+      }
+      if (github) { githubSha = sha; lastGithubCheck = Date.now(); }
+      else lastModified = (await handle.getFile()).lastModified;
+      const changedHere = out !== serialize(data);
+      data = merged;
+      baseText = out;
+      await Promise.all([persistLocal(), db.set('base', baseText)]);
+      setSync('synced');
+      if (changedHere) render();
       return;
     }
-    const base = baseText ? parseData(baseText) : null;
-    const merged = merge3(base, data, remote);
-    const out = serialize(merged);
-    if (out !== serialize(remote)) {
-      const w = await handle.createWritable();
-      await w.write(out);
-      await w.close();
-    }
-    lastModified = (await handle.getFile()).lastModified;
-    const changedHere = out !== serialize(data);
-    data = merged;
-    baseText = out;
-    await Promise.all([persistLocal(), db.set('base', baseText)]);
-    setSync('synced');
-    if (changedHere) render();
   } catch (e) {
-    if (e && e.name === 'NotFoundError') setSync('error', `${handle.name} was moved or deleted. Open it again in settings`);
+    if (e instanceof GitHubError) setSync('error', githubProblem(e));
+    else if (e && e.name === 'NotFoundError') setSync('error', `${syncName()} was moved or deleted. Open it again in settings`);
     else if (e && e.name === 'NotAllowedError') setSync('permission');
+    else if (github && e instanceof TypeError) setSync('offline', 'No connection to GitHub. Changes are saved here and sync when you are back online');
     else setSync('error', (e && e.message) || String(e));
   } finally {
     syncing = false;
@@ -547,9 +638,14 @@ async function sync() {
   }
 }
 
-/** Light check for changes made elsewhere (e.g. Obsidian), then a full sync if needed. */
+/** Light check for changes made elsewhere, then a full sync if needed. */
 async function poll() {
-  if (!handle || syncing || document.visibilityState !== 'visible' || sync$.state === 'permission') return;
+  if (!connected() || syncing || document.visibilityState !== 'visible' || sync$.state === 'permission') return;
+  if (github) {
+    // GitHub allows plenty of requests, but there's no need to ask more than every half minute.
+    if (Date.now() - lastGithubCheck > 30000) { lastGithubCheck = Date.now(); sync(); }
+    return;
+  }
   try {
     if ((await handle.queryPermission({ mode: 'readwrite' })) !== 'granted') return setSync('permission');
     const f = await handle.getFile();
@@ -559,11 +655,38 @@ async function poll() {
   }
 }
 
+/** Check the repository and token, then sync with that repository from now on. */
+async function connectGitHub({ repo, path, token }) {
+  repo = repo.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '');
+  path = (path.trim() || 'ledger.json').replace(/^\/+/, '');
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Repository should look like owner/name');
+  if (!token.trim()) throw new Error('Paste a GitHub token');
+  const g = { repo, path, token: token.trim() };
+  const saved = github;
+  github = g;
+  try {
+    const info = await githubFetch(`repos/${repo}`);
+    if (info.permissions && !info.permissions.push) throw new GitHubError(403, '');
+    if (!info.private) toast('Note: that repository is public, so anyone can read your ledger');
+  } catch (e) {
+    github = saved;
+    throw e instanceof GitHubError ? new Error(githubProblem(e)) : e;
+  }
+  // GitHub replaces a local file, and the next sync merges this device's data into the repository.
+  handle = null;
+  baseText = null;
+  githubSha = null;
+  await Promise.all([db.set('github', g), db.del('handle'), db.del('base')]);
+  render();
+  await sync();
+}
+
 async function useHandle(fh, { fresh } = {}) {
   if (handle && fresh && !(await handle.isSameEntry(fh))) {
     // Switching to a different log: start from that file instead of mixing the two.
     data = emptyData();
   }
+  if (github) { github = null; await db.del('github'); }
   handle = fh;
   if (fresh) {
     baseText = null;
@@ -599,8 +722,10 @@ async function createNewFile() {
 
 async function disconnect() {
   handle = null;
+  github = null;
+  githubSha = null;
   baseText = null;
-  await Promise.all([db.del('handle'), db.del('base')]);
+  await Promise.all([db.del('handle'), db.del('github'), db.del('base')]);
   setSync('local');
   render();
 }
@@ -700,14 +825,44 @@ function openSettings() {
       h('button', { class: 'link', onClick: () => fontInput.click() }, 'load font file...'), ' ',
       removeFont, fontInput));
 
+  // Sync: a GitHub repository (any device), or a local file (PC browsers that can open files).
+  const ghRepo = h('input', { type: 'text', value: github ? github.repo : '', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
+  const ghPath = h('input', { type: 'text', value: github ? github.path : 'ledger.json', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
+  const ghToken = h('input', { type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+  const ghConnect = h('button', {
+    onClick: async () => {
+      ghConnect.disabled = true;
+      ghConnect.textContent = 'connecting...';
+      try {
+        await connectGitHub({ repo: ghRepo.value, path: ghPath.value, token: ghToken.value });
+        m.close();
+        toast(`Syncing with ${syncName()}`);
+      } catch (e) {
+        toast(e.message);
+        ghConnect.disabled = false;
+        ghConnect.textContent = 'connect';
+      }
+    },
+  }, 'connect');
+  const githubForm = h('div', { class: 'github-form' },
+    h('label', null, 'repository (owner/name)', ghRepo),
+    h('label', null, 'file', ghPath),
+    h('label', null, 'token', ghToken),
+    h('div', { class: 'row' }, ghConnect));
+  githubForm.hidden = !!github;
   const fileRow = h('div', { class: 'form-section' },
-    h('p', null, handle
-      ? ['Syncing with ', h('b', null, handle.name)]
-      : canUseFiles ? 'Not connected to a file. Saved in this browser only' : "This browser can't open files. Saved in this browser only"),
+    h('div', { class: 'font-title' }, 'sync'),
+    h('p', null, github
+      ? ['Syncing with ', h('b', null, syncName()), ' on GitHub']
+      : handle
+        ? ['Syncing with ', h('b', null, handle.name)]
+        : 'Not synced. Saved in this browser only'),
+    githubForm,
     h('div', { class: 'row' },
-      canUseFiles ? h('button', { onClick: () => { m.close(); openExistingFile(); } }, handle ? 'switch file...' : "open data file...") : null,
-      canUseFiles && !handle ? h('button', { onClick: () => { m.close(); createNewFile(); } }, 'create new file...') : null,
-      handle ? h('button', { onClick: () => { m.close(); disconnect(); } }, 'disconnect') : null,
+      github ? h('button', { onClick: () => { githubForm.hidden = !githubForm.hidden; } }, 'change token...') : null,
+      !github && canUseFiles ? h('button', { onClick: () => { m.close(); openExistingFile(); } }, handle ? 'switch file...' : 'use a local file...') : null,
+      !github && canUseFiles && !handle ? h('button', { onClick: () => { m.close(); createNewFile(); } }, 'create local file...') : null,
+      connected() ? h('button', { onClick: () => { m.close(); disconnect(); } }, 'disconnect') : null,
       h('button', { onClick: exportCopy }, 'download a copy')));
 
   const body = h('div', { class: 'form' },
@@ -770,11 +925,12 @@ function renderSync() {
     syncing: 'syncing...',
     synced: `synced ${t}`,
     permission: 'reconnect',
+    offline: 'offline',
     error: 'sync problem',
   };
   el.textContent = labels[sync$.state] || labels.local;
   el.className = `sync link is-${sync$.state}`;
-  el.title = sync$.message || (handle ? handle.name : 'not connected to a file');
+  el.title = sync$.message || syncName() || 'not synced';
 }
 
 /**
@@ -899,8 +1055,8 @@ function render() {
   const syncBtn = h('button', {
     class: 'sync link',
     onClick: async () => {
-      if (!handle) return openSettings();
-      if (sync$.state === 'error') toast(sync$.message);
+      if (!connected()) return openSettings();
+      if (sync$.state === 'error' || sync$.state === 'offline') toast(sync$.message);
       if (await hasPermission(true)) sync();
     },
   });
@@ -914,14 +1070,14 @@ function render() {
     theories.length
       ? h('ul', null, theories.map((c) => h('li', { class: scores[c.id] < 0 ? 'is-dead' : '' }, fullText(c))))
       : h('p', { class: 'empty' }, 'No theories yet'));
-  const handle = h('button', {
+  const drawerBtn = h('button', {
     class: 'handle',
     'aria-label': 'theories',
     'aria-expanded': String(ui.theoriesOpen),
     onClick: () => setDrawer(!ui.theoriesOpen),
   });
   const bar = h('header', { class: 'bar' + (ui.theoriesOpen ? ' is-open' : '') },
-    handle,
+    drawerBtn,
     h('h1', null, 'ledger'),
     h('nav', null,
       h('button', { class: 'link', onClick: promptNewPhilosophy }, 'add new philosophy'),
@@ -958,12 +1114,12 @@ function render() {
     }, { passive: true });
   };
 
-  if (!handle && canUseFiles && !localStorage.getItem('habit-ledger-hide-connect')) {
+  if (!connected() && !localStorage.getItem('habit-ledger-hide-connect')) {
     root.append(
       h('p', { class: 'notice' },
         'Saved in this browser only. ',
-        h('button', { class: 'link', onClick: openExistingFile }, "open your data file"),
-        ' to sync with Obsidian, or ',
+        h('button', { class: 'link', onClick: openSettings }, 'Set up sync'),
+        ' in settings, or ',
         h('button', { class: 'link', onClick: () => { localStorage.setItem('habit-ledger-hide-connect', '1'); render(); } }, 'hide this')));
   }
   if (handle && sync$.state === 'permission') {
@@ -1067,10 +1223,13 @@ async function start() {
   applyFont();
   db.get('font').then(useFontFile).catch((e) => console.warn('saved font file not loaded', e));
   try {
-    const [localText, base, savedHandle] = await Promise.all([db.get('local'), db.get('base'), db.get('handle')]);
+    const [localText, base, savedHandle, savedGithub] = await Promise.all([db.get('local'), db.get('base'), db.get('handle'), db.get('github')]);
     if (localText) data = parseData(localText);
     baseText = base || null;
-    if (savedHandle && typeof savedHandle.getFile === 'function') {
+    if (savedGithub && savedGithub.repo && savedGithub.token) {
+      github = savedGithub;
+      setSync('syncing');
+    } else if (savedHandle && typeof savedHandle.getFile === 'function') {
       handle = savedHandle;
       setSync('syncing');
     }
@@ -1080,10 +1239,11 @@ async function start() {
   }
   if (settings.autoReorder) reorder(false);
   render();
-  if (handle) {
+  if (connected()) {
     if (await hasPermission(false)) sync();
     else render();
   }
+  addEventListener('online', () => { if (github) sync(); });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
   setInterval(tick, 400);

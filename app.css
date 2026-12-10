@@ -133,7 +133,7 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .dialog-title { font-weight: bold; margin-bottom: 8px; }
 .dialog p { margin: 0 0 8px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
-.dialog input[type="text"], .dialog input[type="number"], .dialog textarea {
+.dialog input[type="text"], .dialog input[type="password"], .dialog input[type="number"], .dialog textarea {
   width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); padding: 4px 6px;
 }
 .form { display: grid; gap: 10px; }
@@ -213,7 +213,7 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 
 /* Touch: tap targets big enough for a thumb */
 @media (hover: none) {
-  .dialog input[type="text"], .dialog input[type="number"], .dialog select, .dialog-actions button { min-height: 44px; }
+  .dialog input[type="text"], .dialog input[type="password"], .dialog input[type="number"], .dialog select, .dialog-actions button { min-height: 44px; }
   .dialog-actions button { padding: 0 18px; }
   .dialog-body button { min-height: 40px; }
   .dialog-body button.link { padding: 0 4px; }

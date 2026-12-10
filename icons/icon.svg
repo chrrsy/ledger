@@ -1,14 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Three philosophies as the app shows them: oldest day on top, today at the bottom.
+       Each starts with a yellow 💡 new square, then gets entries. Flat, no effects. -->
   <rect width="512" height="512" fill="#fff"/>
   <g stroke="#111" stroke-width="8">
-    <rect x="96" y="96" width="106" height="106" fill="#bfe8c6"/>
-    <rect x="202" y="96" width="106" height="106" fill="#bfe8c6"/>
-    <rect x="308" y="96" width="106" height="106" fill="#e6e6e6"/>
+    <rect x="96" y="96" width="106" height="106" fill="#fdf4d2"/>
+    <rect x="202" y="96" width="106" height="106" fill="#fdf4d2"/>
+    <rect x="308" y="96" width="106" height="106" fill="#fff"/>
     <rect x="96" y="202" width="106" height="106" fill="#bfe8c6"/>
-    <rect x="202" y="202" width="106" height="106" fill="#f6c1bd"/>
-    <rect x="308" y="202" width="106" height="106" fill="#fff"/>
-    <rect x="96" y="308" width="106" height="106" fill="#fbe9a6"/>
-    <rect x="202" y="308" width="106" height="106" fill="#bfe8c6"/>
-    <rect x="308" y="308" width="106" height="106" fill="#fff"/>
+    <rect x="202" y="202" width="106" height="106" fill="#bbddf5"/>
+    <rect x="308" y="202" width="106" height="106" fill="#fdf4d2"/>
+    <rect x="96" y="308" width="106" height="106" fill="#bfe8c6"/>
+    <rect x="202" y="308" width="106" height="106" fill="#f6c1bd"/>
+    <rect x="308" y="308" width="106" height="106" fill="#bfe8c6"/>
   </g>
 </svg>

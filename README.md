@@ -11,17 +11,34 @@ A minimal grid for the philosophies you are trying out, one square per day. It i
    ```
 
 2. Open http://localhost:8080 in Edge.
-3. Click **open your data file** and choose your ledger `.json` file. When Edge asks, allow editing. Choose **Allow on every visit** if it offers that option, so it won't ask again.
+3. To sync, see **Sync with GitHub** below.
 4. Optional: install it as an app. In Edge's address bar, click the **App available / Install** icon, or go to **⋯ → Apps → Install ledger**.
 
 After it's installed, the app opens even when the server isn't running. You only need the server again to get a newer version. Updates show up on the second launch after a change.
 
+## Sync with GitHub (PC and iPhone)
+
+Your data lives in one `ledger.json` file in a private GitHub repository. Every device reads and writes that file.
+
+1. On GitHub, create a **private** repository, for example `ledger-data`. It can be empty.
+2. Create a token: **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
+   - **Repository access:** Only select repositories, and pick that repository.
+   - **Permissions → Repository permissions → Contents:** Read and write.
+   - **Expiration:** your choice. When it expires, the app shows "sync problem" until you enter a new one.
+3. In ledger, open **settings → sync**. Enter the repository as `owner/name`, keep the file as `ledger.json`, paste the token, and click **connect**. Do this on each device.
+
+The first sync on each device merges what that device already has into the file, so nothing is lost.
+
+On a PC browser that can open files (Edge or Chrome), **use a local file...** syncs with a `.json` file on disk instead. It's one or the other: connecting GitHub replaces a local file.
+
 ## How syncing works
 
-- Every click is saved in the browser right away, so nothing waits on the file.
-- About a second after a change, the app merges its copy with the file and writes the result back. It also checks the file every few seconds and when you switch back to the window, so changes made in Obsidian show up quickly.
-- The merge is three-way. The app remembers the file as of the last sync, so it can tell which side changed what. Edits from both sides are kept. If the same cell was changed differently in both places, this app's change wins. A deleted column stays deleted unless it was renamed or edited elsewhere in the meantime.
-- **settings → download a copy** saves a backup of the log.
+- Every tap is saved on the device right away, so nothing waits on the network.
+- About a second after a change, the app merges its copy with the synced file and writes the result back. It checks for changes from other devices every 30 seconds (every few seconds for a local file), when you come back to the app, and when the connection returns.
+- Offline, changes are kept on the device, and the bar shows "offline" until they sync.
+- The merge is three-way. The app remembers the file as of the last sync, so it can tell which side changed what. Edits from both sides are kept. If the same square was changed differently on two devices, the device syncing now wins. A deleted column stays deleted unless it was renamed or edited elsewhere in the meantime.
+- With GitHub, every save is a commit, so the repository keeps the full history of your ledger.
+- **settings → download a copy** saves a backup.
 
 ## Files
 
@@ -32,11 +49,6 @@ After it's installed, the app opens even when the server isn't running. You only
 | `sw.js` | Offline cache (service worker) |
 | `manifest.webmanifest`, `icons/` | Installable-app details |
 | `serve.ps1` | Tiny local web server for testing on Windows |
-
-## Not done yet
-
-- **iPhone sync.** Safari can't open files directly. Syncing there needs a Microsoft (OneDrive) sign-in and the app hosted on an HTTPS site such as GitHub Pages.
-- **OneDrive conflict copies.** Copies like `ledger-MyPC.json` aren't merged back in automatically yet.
 
 ## Using the grid
 
