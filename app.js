@@ -1068,7 +1068,7 @@ WIDE.addEventListener('change', () => {
   render();
 });
 
-const LIST_TYPES = [['rule', 'rules'], ['practice', 'practices'], ['theory', 'theories']];
+const LIST_TYPES = [['rule', 'Rules'], ['practice', 'Practices'], ['theory', 'Theories']];
 
 /** Rules, practices and theories as separate lists, each most active first. */
 function philosophyLists(cols, scores) {
