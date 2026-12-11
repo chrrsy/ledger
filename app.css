@@ -111,7 +111,7 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
   max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .grid th.col:hover .col-text, .grid th.col.is-open .col-text { text-decoration: underline; }
-.grid th.col.is-idle, .grid th.col.is-abandoned { color: var(--muted); }
+.grid th.col.is-abandoned { color: var(--muted); }
 .grid th.col.is-abandoned .col-text { text-decoration: line-through; }
 
 .grid th.date { border-left: none; padding: 0 8px 0 0; text-align: right; font-weight: normal; color: var(--muted); white-space: nowrap; }
@@ -122,10 +122,6 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .grid tr.is-today th.date { color: var(--fg); font-weight: bold; }
 
 /* Scores */
-.scores { border-collapse: collapse; margin: 8px 0 14px; }
-.scores td { padding: 1px 16px 1px 0; }
-.scores td:last-child { text-align: right; color: var(--muted); }
-.scores .is-abandoned td:first-child { text-decoration: line-through; color: var(--muted); }
 
 /* Menus, popovers, dialogs */
 .menu, .popover { position: fixed; z-index: 10; background: var(--bg); border: 1px solid var(--fg); }

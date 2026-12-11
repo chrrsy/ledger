@@ -1,8 +1,8 @@
 // ledger: UI, on-device storage, and file sync.
 import {
   DEFAULT_SETTINGS, dateKey, addDays, prettyDate, shortDate, emptyData, parseData,
-  serialize, fullText, columnFields, getCell, setCell, nextInCycle, addColumn, deleteColumn, scoreColumns,
-  reorderColumns, sameOrder, merge3, firstChar, statusKind, hasNote, splitCell, joinCell,
+  serialize, fullText, columnFields, getCell, setCell, nextInCycle, addColumn, deleteColumn, columnStatus,
+  orderColumns, merge3, firstChar, statusKind, hasNote, splitCell, joinCell,
   TYPES, DEAD, REVIVED, COMMON_STATUSES, typeOf, statusesFor, cycleFor, statusLabel, sameSymbol,
   deadBefore, deadRuleBroken,
 } from './core.js';
@@ -48,7 +48,6 @@ let lastModified = 0;
 const sync$ = { state: 'local', message: '', time: 0 };
 const ui = {
   days: settings.daysShown,
-  showScores: false,
   today: dateKey(),
   touch: matchMedia('(hover: none)').matches,
   theoriesOpen: false, // the theory drawer under the bar
@@ -374,27 +373,14 @@ function toast(msg) {
 // Data changes
 // ---------------------------------------------------------------------------
 
-/**
- * Any edit: save on this device, re-render, sync soon.
- * Columns never move after an edit: they reorder only when the app opens, or with the reorder button.
- */
+/** Any edit: save on this device, re-render, sync soon. */
 function changed() {
   persistLocal();
   render();
   scheduleSync();
 }
 
-function reorder(doRender) {
-  const after = reorderColumns(data, settings, ui.today);
-  if (sameOrder(data.columns, after)) return false;
-  data.columns = after;
-  persistLocal();
-  scheduleSync();
-  if (doRender) render();
-  return true;
-}
-
-/** A new day adds a row (no reordering until the app is opened again). */
+/** A new day adds a row. */
 function tick() {
   const today = dateKey();
   if (today !== ui.today) {
@@ -462,10 +448,10 @@ function onCellClick(cell, date, col) {
 
 function openColumnPopover(th, col) {
   if (floating && floating.owner === th) return closeFloating();
-  const score = scoreColumns(data, settings, ui.today)[col.id];
+  const st = columnStatus(data)[col.id];
   const meta = [typeOf(col)];
-  if (col.created) meta.push(`added ${prettyDate(col.created).toLowerCase()}`);
-  meta.push(score < 0 ? 'dead' : `activity ${score.toFixed(2)}`);
+  if (st.start) meta.push(`added ${prettyDate(st.start).toLowerCase()}`);
+  if (st.dead) meta.push(`died ${prettyDate(st.diedOn).toLowerCase()}`);
   // A sync swaps in a fresh copy of the data, so always act on the current philosophy
   // with this id, not on the object this heading was drawn from.
   const live = () => data.columns.find((c) => c.id === col.id);
@@ -494,7 +480,7 @@ function openColumnPopover(th, col) {
         else col.pinned = true;
         changed();
       }),
-      score >= 0 ? action('kill', () => setValue(ui.today, col, DEAD)) : action('revive', () => setValue(ui.today, col, '🪽')),
+      !st.dead ? action('kill', () => setValue(ui.today, col, DEAD)) : action('revive', () => setValue(ui.today, col, '🪽')),
       action('delete', (col) =>
         confirmModal(`Delete "${col.name}"`, 'This removes the philosophy and every entry in it', 'delete', () => {
           deleteColumn(data, col.id);
@@ -779,9 +765,6 @@ function exportCopy() {
 
 function openSettings() {
   const field = (label, el) => h('label', null, label, el);
-  const halfLife = h('input', { type: 'number', min: '1', step: '1', value: settings.halfLifeDays });
-  const auto = h('input', { type: 'checkbox' });
-  auto.checked = settings.autoReorder;
 
   // Fonts: changes apply live so you can flip through them; cancel puts the old ones back.
   const fontControls = (title, ids, cur, curCustom, curSize) => {
@@ -902,9 +885,7 @@ function openSettings() {
 
   const body = h('div', { class: 'form' },
     fontRow,
-    fileRow,
-    field('half-life (days)', halfLife),
-    h('label', { class: 'check' }, auto, 'reorder when opened'));
+    fileRow);
 
   // Which version this device is running (the offline cache's name, e.g. "v9").
   const version = h('div', { class: 'version' }, 'version ...');
@@ -933,8 +914,6 @@ function openSettings() {
             headingFont: headF.sel.value,
             headingCustomFont: headF.custom.value.trim(),
             headingFontSize: clampSize(headF.size.value, 14),
-            halfLifeDays: Number(halfLife.value) > 0 ? Number(halfLife.value) : settings.halfLifeDays,
-            autoReorder: auto.checked,
           });
           saveSettings();
           applyFont();
@@ -1085,39 +1064,33 @@ WIDE.addEventListener('change', () => {
 const LIST_TYPES = [['rule', 'Rules'], ['practice', 'Practices'], ['theory', 'Theories']];
 
 /** Rules, practices and theories as separate lists, each most active first. */
-function philosophyLists(cols, scores) {
+function philosophyLists(cols, status) {
   const box = h('div', { class: 'philosophy-lists' });
   for (const [type, title] of LIST_TYPES) {
-    const items = cols
-      .map((c, i) => ({ c, i }))
-      .filter(({ c }) => typeOf(c) === type)
-      .sort((a, b) => scores[b.c.id] - scores[a.c.id] || a.i - b.i)
-      .map(({ c }) => c);
+    const items = cols.filter((c) => typeOf(c) === type); // same order as the columns
     if (!items.length) continue;
     box.append(h('section', { class: `list-${type}` },
       h('h2', null, h('span', null, title)),
-      h('ul', null, items.map((c) => philosophyItem(c, scores[c.id] < 0)))));
+      h('ul', null, items.map((c) => philosophyItem(c, status[c.id])))));
   }
   if (!box.children.length) box.append(h('p', { class: 'empty' }, 'No philosophies yet'));
   return box;
 }
 
 /** "Nickname: Full text. 03/14, 06/02" - the dates are when it was added and each time it was revived. */
-function philosophyItem(c, dead) {
+function philosophyItem(c, st) {
   const text = fullText(c);
   const sentence = text === c.name ? '' : /[.!?]$/.test(text) ? text : `${text}.`;
-  // Started: the earlier of when it was created and its first entry (entries can be filled in
-  // for days before it was added). Then each 🪽 revival, without repeating a date.
+  // When it started, then each ðª½ revival, without repeating a date.
   const keys = Object.keys(data.entries).filter((k) => data.entries[k][c.id]).sort();
-  const start = [c.created, keys[0]].filter(Boolean).sort()[0];
-  const dates = start ? [start] : [];
+  const dates = st.start ? [st.start] : [];
   for (const key of keys) {
     if (sameSymbol(splitCell(data.entries[key][c.id]).symbol, REVIVED) && !dates.includes(key)) dates.push(key);
   }
   // The nickname opens the same edit / pin / kill / delete popover as the column heading.
   const name = h('button', { type: 'button', class: 'list-name' }, c.name);
   name.addEventListener('click', (e) => { e.stopPropagation(); openColumnPopover(name, c); });
-  return h('li', { class: dead ? 'is-dead' : '' },
+  return h('li', { class: st.dead ? 'is-dead' : '' },
     h('strong', null, name, sentence ? ':' : ''),
     sentence ? ` ${sentence}` : '',
     dates.length ? ' ' : '',
@@ -1151,8 +1124,6 @@ function monthLabel(key) {
 function barNav() {
   return h('nav', null,
     h('button', { class: 'link', onClick: promptNewPhilosophy }, 'add new philosophy'),
-    h('button', { class: 'link', onClick: () => { if (!reorder(true)) toast('Already in order'); } }, 'reorder'),
-    h('button', { class: 'link' + (ui.showScores ? ' is-on' : ''), onClick: () => { ui.showScores = !ui.showScores; render(); } }, 'scores'),
     h('button', { class: 'link', onClick: openSettings }, 'settings'));
 }
 
@@ -1167,8 +1138,8 @@ function render() {
   closeFloating();
   root.replaceChildren();
 
-  const scores = scoreColumns(data, settings, ui.today);
-  const cols = data.columns;
+  const status = columnStatus(data);
+  const cols = orderColumns(data, status); // living oldest first, then the dead, most recently died first
 
   // Bottom bar (added to the page last)
   const syncBtn = h('button', {
@@ -1182,7 +1153,7 @@ function render() {
   // The philosophy lists: rules, practices and theories, each most active first, dead ones
   // struck through at the end. On a phone they're in the drawer under the bar; on a wide
   // screen they're in a panel to the right of the grid.
-  const lists = philosophyLists(cols, scores);
+  const lists = philosophyLists(cols, status);
   const wide = WIDE.matches;
   let bar;
   if (wide) {
@@ -1247,16 +1218,6 @@ function render() {
         h('button', { class: 'link', onClick: async () => { if (await hasPermission(true)) sync(); } }, 'Reconnect')));
   }
 
-  const scoreList = () => {
-    if (!ui.showScores || !cols.length) return null;
-    const list = h('table', { class: 'scores' });
-    for (const col of cols) {
-      const s = scores[col.id];
-      list.append(h('tr', { class: s < 0 ? 'is-abandoned' : '' }, h('td', null, col.name), h('td', null, s < 0 ? 'abandoned' : s.toFixed(2))));
-    }
-    return list;
-  };
-
   if (!cols.length) {
     root.append(h('p', { class: 'empty' }, 'No philosophies yet. ', h('button', { class: 'link', onClick: promptNewPhilosophy }, 'Add one')));
     finish();
@@ -1269,9 +1230,8 @@ function render() {
 
   const headRow = h('tr', null, h('th', { class: 'date' }));
   for (const col of cols) {
-    const s = scores[col.id];
     const th = h('th', {
-      class: ['col', `t-${typeOf(col)}`, s < 0 ? 'is-abandoned' : '', s === 0 ? 'is-idle' : '', col.pinned ? 'is-pinned' : ''].filter(Boolean).join(' '),
+      class: ['col', `t-${typeOf(col)}`, status[col.id].dead ? 'is-abandoned' : '', col.pinned ? 'is-pinned' : ''].filter(Boolean).join(' '),
       tabindex: '0',
       role: 'button',
       'aria-haspopup': 'dialog',
@@ -1293,7 +1253,7 @@ function render() {
       const kind = symbol ? statusKind(symbol, settings) : '';
       const lbl = v ? statusLabel(col, v) : null;
       const td = h('td', {
-        class: ['cell', kind ? `k-${kind}` : '', hasNote(v) ? 'has-note' : '', scores[col.id] < 0 ? 'is-abandoned' : '', !v && deadBefore(data, col.id, date) ? 'is-dead' : ''].filter(Boolean).join(' '),
+        class: ['cell', kind ? `k-${kind}` : '', hasNote(v) ? 'has-note' : '', status[col.id].dead ? 'is-abandoned' : '', !v && deadBefore(data, col.id, date) ? 'is-dead' : ''].filter(Boolean).join(' '),
         tabindex: '0',
         'aria-label': `${col.name}, ${prettyDate(date)}, ${lbl || v || 'empty'}`,
         title: v ? (lbl ? `${v} ${lbl.toLowerCase()}` : v) : '',
@@ -1340,8 +1300,6 @@ function render() {
   } else {
     root.append(wrap);
   }
-  const list = scoreList();
-  if (list) root.append(list);
   finish();
 }
 
@@ -1370,7 +1328,6 @@ async function start() {
   }
   // Draw with the symbols ready, but never wait more than a moment for them.
   await Promise.race([emojiReady, new Promise((r) => setTimeout(r, 1500))]);
-  if (settings.autoReorder) reorder(false);
   render();
   if (connected()) {
     if (await hasPermission(false)) sync();

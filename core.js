@@ -1,10 +1,8 @@
-// Habit Ledger core logic: data model, scoring, ordering, merging.
+// Habit Ledger core logic: data model, ordering, merging.
 
 export const DEFAULT_SETTINGS = {
-  halfLifeDays: 14,
   emptyMarkers: '-, —',
   daysShown: 14,
-  autoReorder: true,
 };
 
 // ---------------------------------------------------------------------------
@@ -345,46 +343,44 @@ export function deleteColumn(d, id) {
 }
 
 // ---------------------------------------------------------------------------
-// Scoring and ordering
+// Ordering: living philosophies oldest first, then dead ones, most recently died first
 // ---------------------------------------------------------------------------
 
-/** Each entry adds 0.5^(days ago / half-life); a column whose latest entry is an abandon marker scores -1. */
-export function scoreColumns(d, settings, today) {
-  const halfLife = Math.max(0.5, Number(settings.halfLifeDays) || 14);
-  const scores = {};
-  const latest = {};
-  d.columns.forEach((c) => { scores[c.id] = 0; });
-  for (const key of Object.keys(d.entries)) {
-    const ago = daysBetween(key, today);
-    if (Number.isNaN(ago)) continue;
-    const age = Math.max(0, ago);
+/**
+ * For each column: when it started (the earlier of when it was created and its first entry,
+ * since days before it was added can be filled in), and if dead, the day it died (its latest
+ * entry is 🪦).
+ */
+export function columnStatus(d) {
+  const out = {};
+  d.columns.forEach((c) => { out[c.id] = { start: c.created || '', dead: false, diedOn: '', latest: '' }; });
+  for (const key of Object.keys(d.entries).sort()) {
     const row = d.entries[key] || {};
     for (const id of Object.keys(row)) {
-      if (!(id in scores) || isEmptyValue(row[id], settings)) continue;
-      const abandon = isAbandonValue(row[id]);
-      if (!abandon) scores[id] += Math.pow(0.5, age / halfLife);
-      if (!latest[id] || age <= latest[id].age) latest[id] = { age, abandon };
+      const st = out[id];
+      if (!st || !row[id]) continue;
+      if (!st.start || key < st.start) st.start = key;
+      st.latest = key;
+      st.dead = isAbandonValue(row[id]);
+      st.diedOn = st.dead ? key : '';
     }
   }
-  for (const id of Object.keys(latest)) if (latest[id].abandon) scores[id] = -1;
-  return scores;
+  return out;
 }
 
-export function reorderColumns(d, settings, today) {
-  const scores = scoreColumns(d, settings, today);
+/** Display order: pinned first, then the living by age (oldest left), then the dead (most recently died left). */
+export function orderColumns(d, status = columnStatus(d)) {
   const idx = new Map(d.columns.map((c, i) => [c.id, i]));
-  const pinned = d.columns.filter((c) => c.pinned);
-  const rest = d.columns
-    .filter((c) => !c.pinned)
-    .sort((a, b) => {
-      const diff = scores[b.id] - scores[a.id];
-      return Math.abs(diff) < 1e-9 ? idx.get(a.id) - idx.get(b.id) : diff;
-    });
-  return [...pinned, ...rest];
-}
-
-export function sameOrder(a, b) {
-  return a.length === b.length && a.every((c, i) => c.id === b[i].id);
+  const far = '9999-12-31';
+  const living = (a, b) => (status[a.id].start || far).localeCompare(status[b.id].start || far) || idx.get(a.id) - idx.get(b.id);
+  const dead = (a, b) => status[b.id].diedOn.localeCompare(status[a.id].diedOn) || idx.get(a.id) - idx.get(b.id);
+  const pinned = d.columns.filter((c) => c.pinned).sort(living);
+  const rest = d.columns.filter((c) => !c.pinned);
+  return [
+    ...pinned,
+    ...rest.filter((c) => !status[c.id].dead).sort(living),
+    ...rest.filter((c) => status[c.id].dead).sort(dead),
+  ];
 }
 
 // ---------------------------------------------------------------------------
