@@ -12,16 +12,18 @@ export const DEFAULT_SETTINGS = {
 export const NEW = '💡';
 export const DEAD = '🪦';
 export const REVIVED = '🪽';
+export const RESONATES = '❇️';
 
 export const COMMON_STATUSES = [
   { symbol: NEW, label: 'new' },
   { symbol: DEAD, label: 'dead' },
   { symbol: REVIVED, label: 'revived' },
+  { symbol: RESONATES, label: 'resonates' }
 ];
 
 export const TYPES = {
   rule: [
-    { symbol: '✅', label: 'followed (positive result)' },
+    { symbol: '✅', label: 'followed' },
     { symbol: '☑️', label: 'followed (neutral result)' },
     { symbol: '❌', label: 'violated' },
   ],
@@ -31,7 +33,7 @@ export const TYPES = {
     { symbol: '❌', label: 'unused (opportunity existed)' },
   ],
   theory: [
-    { symbol: '❇️', label: 'resonates' },
+    { symbol: '✅', label: 'solid' },
     { symbol: '➖', label: 'stable' },
     { symbol: '❓', label: 'doubting' },
   ],
