@@ -87,11 +87,11 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 }
 .cell.is-abandoned { opacity: 0.45; }
 
-/* Column names run upward so the squares stay square, and stick to the top while the days scroll */
-.grid thead th {
-  position: sticky; top: 0; z-index: 2; background: var(--bg);
-  border-top: none; vertical-align: bottom;
-  box-shadow: inset 0 -1px var(--line); /* collapsed borders don't travel with sticky cells */
+/* Column names run upward so the squares stay square, and stick to the bottom, under today, while the days scroll */
+.grid tfoot th {
+  position: sticky; bottom: 0; z-index: 2; background: var(--bg);
+  border-bottom: none; vertical-align: top;
+  box-shadow: inset 0 1px var(--line); /* collapsed borders don't travel with sticky cells */
 }
 .grid th.col {
   width: var(--sq); max-width: var(--sq); padding: 4px 0;
@@ -115,10 +115,10 @@ nav { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .grid th.col.is-abandoned .col-text { text-decoration: line-through; }
 
 .grid th.date { border-left: none; padding: 0 8px 0 0; text-align: right; font-weight: normal; color: var(--muted); white-space: nowrap; }
-.grid thead th.date { border: none; box-shadow: none; }
+.grid tfoot th.date { border: none; box-shadow: none; }
 /* Dates stay put when there are more philosophies than fit across */
 .grid th.date { position: sticky; left: 0; z-index: 1; background: var(--bg); }
-.grid thead th.date { z-index: 3; }
+.grid tfoot th.date { z-index: 3; }
 .grid tr.is-today th.date { color: var(--fg); font-weight: bold; }
 
 /* Scores */
@@ -248,8 +248,8 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 .k-doubt { background: var(--doubt); }
 .k-revived { background: var(--revived); }
 /* Rules and practices get a tinted column heading; theories stay plain */
-.grid thead th.col.t-rule { background: var(--rule); }
-.grid thead th.col.t-practice { background: var(--practice); }
+.grid tfoot th.col.t-rule { background: var(--rule); }
+.grid tfoot th.col.t-practice { background: var(--practice); }
 
 /* Type picker in new / edit philosophy: three side-by-side choices */
 .type-picker { display: flex; }

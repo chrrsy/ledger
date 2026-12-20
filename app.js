@@ -1228,7 +1228,7 @@ function render() {
   const dates = [];
   for (let i = ui.days - 1; i >= 0; i--) dates.push(addDays(ui.today, -i));
 
-  const headRow = h('tr', null, h('th', { class: 'date' }));
+  const nameRow = h('tr', null, h('th', { class: 'date' }));
   for (const col of cols) {
     const th = h('th', {
       class: ['col', `t-${typeOf(col)}`, status[col.id].dead ? 'is-abandoned' : '', col.pinned ? 'is-pinned' : ''].filter(Boolean).join(' '),
@@ -1239,7 +1239,7 @@ function render() {
     }, columnLabel((col.pinned ? '* ' : '') + col.name));
     th.addEventListener('click', () => openColumnPopover(th, col));
     th.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openColumnPopover(th, col); } });
-    headRow.append(th);
+    nameRow.append(th);
   }
 
   const body = h('tbody');
@@ -1286,9 +1286,9 @@ function render() {
     body.append(tr);
   }
 
-  // Names stay stuck to the top of the grid while it scrolls.
+  // Names sit under today and stay stuck to the bottom of the grid while it scrolls.
   // The scroll area spans the full width, so the empty space beside the grid scrolls it too.
-  const table = h('table', { class: 'grid' }, h('thead', null, headRow), body);
+  const table = h('table', { class: 'grid' }, body, h('tfoot', null, nameRow));
   const wrap = h('div', { class: 'grid-wrap' }, table);
   dragToScroll(wrap, table);
   loadOlderOnScroll(wrap);
