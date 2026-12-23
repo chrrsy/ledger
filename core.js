@@ -340,7 +340,8 @@ export function addColumn(d, name, settings, today, text, type = 'rule') {
 // Edit history. col.history lists every version of the philosophy, oldest first:
 // { at, name, text, type }, where `at` is when that version was saved (local time,
 // "YYYY-MM-DDTHH:MM:SS"). The first one, from before any edit, has no `at`.
-// A philosophy that was never edited has no history at all.
+// A philosophy that was never edited has no history at all. Every save is stored;
+// versionsOf() is what counts as an update.
 // ---------------------------------------------------------------------------
 
 const versionOf = (col, at) => ({ at, name: col.name, text: fullText(col), type: typeOf(col) });
@@ -364,9 +365,29 @@ export function editColumn(col, { name, text, type }, at = timeStamp()) {
   return true;
 }
 
-/** The days this philosophy was edited, as a Set of date keys. */
+const DAY_MS = 864e5;
+
+/**
+ * The versions that count, oldest first. Edits within 24 hours of the first one in a group are
+ * one update: the last of them, with its own time. A group that ends up back at the version
+ * before it isn't an update. Empty if nothing was really changed.
+ */
+export function versionsOf(col) {
+  const groups = [];
+  let started = null; // time of the first edit in the current group
+  for (const v of col.history || []) {
+    const t = v.at ? new Date(v.at).getTime() : null;
+    if (t !== null && started !== null && t - started < DAY_MS) groups[groups.length - 1] = v;
+    else { groups.push(v); started = t; }
+  }
+  const out = [];
+  for (const v of groups) if (!out.length || !sameVersion(out[out.length - 1], v)) out.push(v);
+  return out.length > 1 ? out : [];
+}
+
+/** The days this philosophy was updated, as a Set of date keys. */
 export function editDays(col) {
-  return new Set((col.history || []).filter((v) => v.at).map((v) => v.at.slice(0, 10)));
+  return new Set(versionsOf(col).filter((v) => v.at).map((v) => v.at.slice(0, 10)));
 }
 
 /** Both devices' versions in time order. If both edited it, the merged result becomes the newest version. */

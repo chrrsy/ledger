@@ -1,7 +1,7 @@
 // ledger: UI, on-device storage, and file sync.
 import {
   DEFAULT_SETTINGS, dateKey, addDays, prettyDate, shortDate, emptyData, parseData,
-  serialize, fullText, columnFields, getCell, setCell, nextInCycle, addColumn, deleteColumn, editColumn, editDays, columnStatus,
+  serialize, fullText, columnFields, getCell, setCell, nextInCycle, addColumn, deleteColumn, editColumn, editDays, versionsOf, columnStatus,
   orderColumns, merge3, firstChar, statusKind, hasNote, splitCell, joinCell,
   TYPES, NEW, DEAD, REVIVED, COMMON_STATUSES, typeOf, statusesFor, cycleFor, statusLabel, sameSymbol,
   deadBefore, deadRuleBroken,
@@ -446,7 +446,7 @@ function onCellClick(cell, date, col) {
   setValue(date, col, next);
 }
 
-/** Every version of a philosophy, newest first, with when each was saved. */
+/** The versions of a philosophy, newest first, with when each was saved. */
 function openHistory(col) {
   const start = columnStatus(data)[col.id].start;
   const day = (key) => prettyDate(key).toLowerCase() + (key.slice(0, 4) === ui.today.slice(0, 4) ? '' : ` ${key.slice(0, 4)}`);
@@ -454,7 +454,7 @@ function openHistory(col) {
     if (!v.at) return start ? `added ${day(start)}` : 'original';
     return `edited ${day(v.at.slice(0, 10))}, ${new Date(v.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase()}`;
   };
-  const versions = [...col.history].reverse();
+  const versions = versionsOf(col).reverse();
   const body = h('ol', { class: 'history' }, versions.map((v, i) => h('li', null,
     h('div', { class: 'history-when' }, [when(v), v.type, i === 0 ? 'current' : ''].filter(Boolean).join(' - ')),
     h('div', { class: 'history-text' }, h('b', null, v.name), v.text !== v.name ? `: ${v.text}` : ''))));
@@ -492,7 +492,7 @@ function openColumnPopover(th, col) {
         changed();
       }),
       !st.dead ? action('kill', () => setValue(ui.today, col, DEAD)) : action('revive', () => setValue(ui.today, col, '🪽')),
-      (col.history || []).length ? action('history', openHistory) : null,
+      versionsOf(col).length ? action('history', openHistory) : null,
       action('delete', (col) =>
         confirmModal(`Delete "${col.name}"`, 'This removes the philosophy and every entry in it', 'delete', () => {
           deleteColumn(data, col.id);
