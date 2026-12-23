@@ -55,6 +55,7 @@ On a PC browser that can open files (Edge or Chrome), **use a local file...** sy
 - **Click a square** to cycle through its philosophy's three symbols, then empty.
 - **Right-click a square** (press and hold on a touch screen) for every status, a written note, or clear. A square with a note shows a small corner mark. Hover over it to read the note.
 - **Click a philosophy's name** to see its full text, plus edit, pin, kill or revive, and delete.
+- **Edits are remembered.** Changing a philosophy's text, nickname or type keeps the old version. Click its name, then **history**, to see every version and when it was saved. The day of an edit shows a 💡: on its own in a square with no symbol, or small in the corner beside one.
 
 ## Philosophy types
 

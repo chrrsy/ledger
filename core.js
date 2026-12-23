@@ -336,6 +336,55 @@ export function addColumn(d, name, settings, today, text, type = 'rule') {
   return { id: col.id };
 }
 
+// ---------------------------------------------------------------------------
+// Edit history. col.history lists every version of the philosophy, oldest first:
+// { at, name, text, type }, where `at` is when that version was saved (local time,
+// "YYYY-MM-DDTHH:MM:SS"). The first one, from before any edit, has no `at`.
+// A philosophy that was never edited has no history at all.
+// ---------------------------------------------------------------------------
+
+const versionOf = (col, at) => ({ at, name: col.name, text: fullText(col), type: typeOf(col) });
+const sameVersion = (a, b) => a.name === b.name && a.text === b.text && a.type === b.type;
+
+/** Local date and time, to the second. */
+export function timeStamp(d = new Date()) {
+  return `${dateKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+/** Change a philosophy's nickname, text and type, remembering the version before. False if nothing changed. */
+export function editColumn(col, { name, text, type }, at = timeStamp()) {
+  const before = versionOf(col, '');
+  col.name = name;
+  col.type = type;
+  if (text) col.text = text;
+  else delete col.text;
+  const after = versionOf(col, at);
+  if (sameVersion(before, after)) return false;
+  col.history = [...(col.history && col.history.length ? col.history : [before]), after];
+  return true;
+}
+
+/** The days this philosophy was edited, as a Set of date keys. */
+export function editDays(col) {
+  return new Set((col.history || []).filter((v) => v.at).map((v) => v.at.slice(0, 10)));
+}
+
+/** Both devices' versions in time order. If both edited it, the merged result becomes the newest version. */
+function mergeHistory(b, l, r, merged) {
+  const seen = new Set();
+  const all = [...(r.history || []), ...(l.history || [])].filter((v) => {
+    const k = JSON.stringify([v.at, v.name, v.text, v.type]);
+    return !seen.has(k) && seen.add(k);
+  });
+  // Stable sort: versions saved in the same second keep their order
+  all.sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : 0));
+  const had = ((b && b.history) || []).length;
+  const bothEdited = (l.history || []).length > had && (r.history || []).length > had && !same(l.history, r.history);
+  const last = all[all.length - 1];
+  if (bothEdited && !sameVersion(last, versionOf(merged, ''))) all.push(versionOf(merged, last.at));
+  return all;
+}
+
 export function deleteColumn(d, id) {
   d.columns = d.columns.filter((c) => c.id !== id);
   for (const k of Object.keys(d.entries)) {
@@ -418,6 +467,8 @@ export function merge3(base, local, remote) {
       const v = !same(l[k], bv) ? l[k] : r[k];
       if (v !== undefined) out[k] = v;
     }
+    const history = mergeHistory(b, l, r, out);
+    if (history.length) out.history = history;
     columns.set(id, out);
   }
 

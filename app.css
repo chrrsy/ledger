@@ -327,3 +327,14 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 }
 /* No drawer caret on wide screens, so the bar doesn't need the extra room above the title */
 @media (min-width: 800px) { .bar { padding-top: 12px; } }
+
+/* The day a philosophy was edited: a small lightbulb beside that day's symbol */
+.edit-mark { position: absolute; right: 1px; bottom: 1px; line-height: 0; pointer-events: none; }
+.grid td.cell .edit-mark .emoji { width: 11px; height: 11px; }
+@media (hover: none) { .grid td.cell .edit-mark .emoji { width: 13px; height: 13px; } }
+
+/* Edit history: versions of a philosophy, newest first */
+.history { list-style: none; margin: 0; padding: 0; }
+.history li + li { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.history-when { color: var(--muted); }
+.history-text { white-space: pre-wrap; overflow-wrap: anywhere; }

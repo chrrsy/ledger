@@ -1,9 +1,9 @@
 // ledger: UI, on-device storage, and file sync.
 import {
   DEFAULT_SETTINGS, dateKey, addDays, prettyDate, shortDate, emptyData, parseData,
-  serialize, fullText, columnFields, getCell, setCell, nextInCycle, addColumn, deleteColumn, columnStatus,
+  serialize, fullText, columnFields, getCell, setCell, nextInCycle, addColumn, deleteColumn, editColumn, editDays, columnStatus,
   orderColumns, merge3, firstChar, statusKind, hasNote, splitCell, joinCell,
-  TYPES, DEAD, REVIVED, COMMON_STATUSES, typeOf, statusesFor, cycleFor, statusLabel, sameSymbol,
+  TYPES, NEW, DEAD, REVIVED, COMMON_STATUSES, typeOf, statusesFor, cycleFor, statusLabel, sameSymbol,
   deadBefore, deadRuleBroken,
 } from './core.js';
 
@@ -419,7 +419,7 @@ function openCellMenu(anchor, date, col) {
   // Picking a symbol changes only the symbol: a written note stays.
   const item = (s) => ({ label: `${s.symbol} ${s.label}`, checked: sameSymbol(curSymbol, s.symbol), onClick: () => setValue(date, col, joinCell(s.symbol, note)) });
   const all = statusesFor(col);
-  const own = all.length - 3;
+  const own = all.length - COMMON_STATUSES.length;
   // While dead, the only thing that can come next is 🪽.
   const items = deadBefore(data, col.id, date)
     ? COMMON_STATUSES.filter((s) => s.symbol === REVIVED).map(item)
@@ -446,6 +446,21 @@ function onCellClick(cell, date, col) {
   setValue(date, col, next);
 }
 
+/** Every version of a philosophy, newest first, with when each was saved. */
+function openHistory(col) {
+  const start = columnStatus(data)[col.id].start;
+  const day = (key) => prettyDate(key).toLowerCase() + (key.slice(0, 4) === ui.today.slice(0, 4) ? '' : ` ${key.slice(0, 4)}`);
+  const when = (v) => {
+    if (!v.at) return start ? `added ${day(start)}` : 'original';
+    return `edited ${day(v.at.slice(0, 10))}, ${new Date(v.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase()}`;
+  };
+  const versions = [...col.history].reverse();
+  const body = h('ol', { class: 'history' }, versions.map((v, i) => h('li', null,
+    h('div', { class: 'history-when' }, [when(v), v.type, i === 0 ? 'current' : ''].filter(Boolean).join(' - ')),
+    h('div', { class: 'history-text' }, h('b', null, v.name), v.text !== v.name ? `: ${v.text}` : ''))));
+  openModal({ title: `${col.name} - history`, body, actions: [{ label: 'close', onClick: () => {} }] });
+}
+
 function openColumnPopover(th, col) {
   if (floating && floating.owner === th) return closeFloating();
   const st = columnStatus(data)[col.id];
@@ -469,11 +484,7 @@ function openColumnPopover(th, col) {
           const f = columnFields(data, nickname || col.name, text, col);
           if (f.error === 'duplicate') { toast("There's already a philosophy with that nickname"); return; }
           if (f.error) return;
-          col.name = f.name;
-          col.type = type;
-          if (f.text) col.text = f.text;
-          else delete col.text;
-          changed();
+          if (editColumn(col, { name: f.name, text: f.text, type })) changed();
         })),
       action(col.pinned ? 'unpin' : 'pin', (col) => {
         if (col.pinned) delete col.pinned;
@@ -481,6 +492,7 @@ function openColumnPopover(th, col) {
         changed();
       }),
       !st.dead ? action('kill', () => setValue(ui.today, col, DEAD)) : action('revive', () => setValue(ui.today, col, '🪽')),
+      (col.history || []).length ? action('history', openHistory) : null,
       action('delete', (col) =>
         confirmModal(`Delete "${col.name}"`, 'This removes the philosophy and every entry in it', 'delete', () => {
           deleteColumn(data, col.id);
@@ -1242,6 +1254,7 @@ function render() {
     nameRow.append(th);
   }
 
+  const edited = new Map(cols.map((c) => [c.id, editDays(c)]));
   const body = h('tbody');
   for (const date of dates) {
     const isToday = date === ui.today;
@@ -1250,14 +1263,19 @@ function render() {
       const v = getCell(data, date, col.id);
       // A square shows only its symbol (a note-only square looks empty, with the note mark).
       const { symbol } = splitCell(v);
-      const kind = symbol ? statusKind(symbol, settings) : '';
+      // The day a philosophy was edited always shows a lightbulb: alone in a square with no
+      // symbol, small in the corner next to one. It comes from the history, not the square's value.
+      const wasEdited = edited.get(col.id).has(date);
+      const shown = symbol || (wasEdited ? NEW : '');
+      const kind = shown ? statusKind(shown, settings) : '';
       const lbl = v ? statusLabel(col, v) : null;
       const td = h('td', {
         class: ['cell', kind ? `k-${kind}` : '', hasNote(v) ? 'has-note' : '', status[col.id].dead ? 'is-abandoned' : '', !v && deadBefore(data, col.id, date) ? 'is-dead' : ''].filter(Boolean).join(' '),
         tabindex: '0',
-        'aria-label': `${col.name}, ${prettyDate(date)}, ${lbl || v || 'empty'}`,
-        title: v ? (lbl ? `${v} ${lbl.toLowerCase()}` : v) : '',
-      }, symbol ? emojiImg(symbol) : '');
+        'aria-label': `${col.name}, ${prettyDate(date)}, ${lbl || v || 'empty'}${wasEdited ? ', edited' : ''}`,
+        title: [v ? (lbl ? `${v} ${lbl.toLowerCase()}` : v) : '', wasEdited ? 'philosophy edited' : ''].filter(Boolean).join(' - '),
+      }, shown ? emojiImg(shown) : '',
+        wasEdited && !sameSymbol(shown, NEW) ? h('span', { class: 'edit-mark' }, emojiImg(NEW)) : '');
       td.addEventListener('click', () => {
         if (td.dataset.longPressed) { delete td.dataset.longPressed; return; }
         onCellClick(td, date, col);
