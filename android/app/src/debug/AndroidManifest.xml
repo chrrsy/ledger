@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application android:usesCleartextTraffic="true">
+    <!-- Test helpers, only in the debug build -->
+    <receiver android:name=".DebugReceiver" android:exported="true" android:permission="android.permission.DUMP" />
+    <activity android:name=".PinActivity" android:exported="true" android:permission="android.permission.DUMP" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+  </application>
+</manifest>

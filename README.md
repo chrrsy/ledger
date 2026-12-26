@@ -16,7 +16,23 @@ A minimal grid for the philosophies you are trying out, one square per day. It i
 
 After it's installed, the app opens even when the server isn't running. You only need the server again to get a newer version. Updates show up on the second launch after a change.
 
-## Sync with GitHub (PC and iPhone)
+## Android app and widget
+
+The Android app is this web app in a window of its own, plus a home screen widget and a daily reminder. It needs Android 12 or later.
+
+1. On the phone, open https://chrrsy.github.io/ledger/ledger.apk and install it. Android asks you to allow installs from your browser first.
+2. Open ledger and connect GitHub in **settings** (see below). A browser on the same phone keeps separate data, so the app has to be connected itself.
+3. Press and hold an empty spot on the home screen, choose **Widgets**, then **ledger**.
+
+On the widget, tapping today's or yesterday's squares cycles their symbols, and tapping anything else opens the app. It shows as many days as fit, and arrows appear when there are more philosophies than fit. It sends your taps right away and checks for changes from other devices about every 15 minutes.
+
+The ledger screen updates itself from the website. When the Android part changes, the app shows a notice with a download link.
+
+### Building it
+
+The project is in `android/` (Android Studio, or Gradle with `assembleRelease`). Set `LEDGER_SIGNING` to the path of a `signing.properties` file, which is kept out of this repository. Raise `versionCode` in `android/app/build.gradle` and `version` in `android-app.json` together, then copy the result to `ledger.apk`.
+
+## Sync with GitHub (PC and phone)
 
 Your data lives in one `ledger.json` file in a private GitHub repository. Every device reads and writes that file.
 
@@ -45,10 +61,13 @@ On a PC browser that can open files (Edge or Chrome), **use a local file...** sy
 | File | What it is |
 |---|---|
 | `index.html`, `app.css`, `app.js` | The app |
-| `core.js` | Data model, scoring, ordering and merging (shared logic) |
+| `core.js` | Data model, ordering and merging (shared logic) |
+| `text.js` | The app's wording |
 | `sw.js` | Offline cache (service worker) |
 | `manifest.webmanifest`, `icons/` | Installable-app details |
 | `serve.ps1` | Tiny local web server for testing on Windows |
+| `android/` | The Android app and widget |
+| `ledger.apk`, `android-app.json` | The Android app to install, and its version |
 
 ## Using the grid
 

@@ -2,13 +2,14 @@
 // Each launch serves the cached copy immediately and refreshes the cache in the background.
 // Updates always fetch from the server (cache: 'reload' / 'no-cache'): GitHub Pages lets browsers
 // reuse files for 10 minutes, and a new version must never be filled with old files.
-const CACHE = 'habit-ledger-v68';
+const CACHE = 'habit-ledger-v69';
 const FILES = [
   './',
   './index.html',
   './app.css',
   './app.js',
   './core.js',
+  './text.js',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -34,6 +35,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  if (/\/(android-app\.json|ledger\.apk)$/.test(new URL(req.url).pathname)) return; // the Android app: always from the server
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const key = req.mode === 'navigate' ? './index.html' : req;

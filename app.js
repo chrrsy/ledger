@@ -6,6 +6,21 @@ import {
   TYPES, NEW, DEAD, REVIVED, COMMON_STATUSES, typeOf, statusesFor, cycleFor, statusLabel, sameSymbol,
   deadBefore, deadRuleBroken,
 } from './core.js';
+import { TEXT } from './text.js';
+
+// ---------------------------------------------------------------------------
+// Wording: every longer piece of text is in text.js, with {placeholders}
+// ---------------------------------------------------------------------------
+
+const t = (key, vars = {}) => TEXT[key].replace(/\{(\w+)\}/g, (all, k) => (k in vars ? vars[k] : all));
+
+/** The same, but the placeholders are elements: returns a list for h(). */
+function tNodes(key, nodes) {
+  return TEXT[key].split(/(\{\w+\})/).map((part) => {
+    const k = (part.match(/^\{(\w+)\}$/) || [])[1];
+    return k in nodes ? nodes[k] : part;
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Storage (IndexedDB key/value; it can also hold the file handle)
@@ -118,7 +133,7 @@ function fontFamilyNames(buf) {
   return [...names];
 }
 const fontLabel = (id, label) =>
-  id === 'file' ? (fileFont ? `font file: ${fileFont.name}` : 'font file (none loaded)') : label;
+  id === 'file' ? (fileFont ? `font file: ${fileFont.name}` : t('noFontFile')) : label;
 
 function fontStack(id, custom) {
   if (id === 'custom') return custom ? `"${custom.replace(/"/g, '')}", ui-monospace, monospace` : FONTS[0][2];
@@ -162,6 +177,88 @@ function saveSettings() {
 
 async function persistLocal() {
   await db.set('local', serialize(data));
+  shareWithAndroid();
+}
+
+// ---------------------------------------------------------------------------
+// The Android app: this page runs inside it, and its home screen widget shows the same ledger.
+// The app keeps its own copy (android/.../Store.java). Widget taps and background syncs change
+// that copy while this page isn't running, so they're taken in before anything is saved to it.
+// ---------------------------------------------------------------------------
+
+const native = window.LedgerAndroid || null;
+let nativeRev = -1; // the app's revision as of the last time we took in its changes
+let nativeReady = false; // our own saved data has been loaded
+// When baseText was read from (or written to) GitHub, to compare with the app's own syncs
+let baseAt = Number(localStorage.getItem('habit-ledger-base-at')) || 0;
+function setBaseAt(time) {
+  baseAt = time;
+  localStorage.setItem('habit-ledger-base-at', String(time));
+}
+
+/** Take in what the widget did. True if that changed anything here. */
+function takeFromAndroid() {
+  if (!native || !nativeReady) return false;
+  const s = JSON.parse(native.pull());
+  if (s.rev === nativeRev) return false;
+  nativeRev = s.rev;
+  const before = serialize(data);
+  if (github && s.synced && s.syncedAt > baseAt) {
+    // As if we had just read the file from GitHub ourselves
+    data = merge3(baseText ? parseData(baseText) : null, data, parseData(s.synced));
+    baseText = s.synced;
+    setBaseAt(s.syncedAt);
+    db.set('base', baseText);
+  }
+  for (const op of s.ops) {
+    if (data.columns.some((c) => c.id === op.id)) setCell(data, op.date, op.id, op.value, settings);
+  }
+  return serialize(data) !== before;
+}
+
+/** Hand the app the current ledger and what the widget needs to draw and sync it. */
+function shareWithAndroid() {
+  if (!native || !nativeReady) return;
+  const symbols = [...Object.values(TYPES).flat(), ...COMMON_STATUSES].map((x) => x.symbol);
+  const headingFont = settings.headingFont === 'same' ? settings.font : settings.headingFont;
+  const meta = {
+    github,
+    cycles: Object.fromEntries(Object.keys(TYPES).map((type) => [type, cycleFor({ type })])),
+    kinds: Object.fromEntries(symbols.map((x) => [x.replace(/\uFE0F/g, ''), statusKind(x, settings)])),
+    font: ['georgia', 'times', 'palatino'].includes(headingFont) ? 'serif' : ['system', 'verdana', 'bahnschrift'].includes(headingFont) ? 'sans' : 'mono',
+    fontSize: Number(settings.headingFontSize) || 14,
+    text: Object.fromEntries(['afterDead', 'noPhilosophies', 'reminderChannel', 'reminderTitle', 'reminderBody'].map((k) => [k, t(k)])),
+  };
+  if (native.save(serialize(data), github && baseText ? baseText : '', baseAt, nativeRev, JSON.stringify(meta))) return;
+  // The widget changed something meanwhile: take that in first. persistLocal() shares again.
+  if (takeFromAndroid()) changed();
+  else persistLocal();
+}
+
+// Called by the app
+if (native) {
+  window.ledgerApp = {
+    pull() { if (takeFromAndroid()) changed(); },
+    leaving() { if (github && serialize(data) !== baseText) { clearTimeout(syncTimer); sync(); } },
+    /** The back gesture: close whatever is open. False if nothing was. */
+    back() {
+      if (document.querySelector('.overlay')) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      else if (floating) closeFloating();
+      else if (ui.theoriesOpen) setDrawer(false);
+      else return false;
+      return true;
+    },
+    reminderAllowed(ok) { if (!ok) toast(t('reminderBlocked')); },
+  };
+}
+
+/** Look for a newer Android app (its own version, apart from this page's). */
+async function checkAppUpdate() {
+  if (!native) return;
+  try {
+    const latest = await (await fetch('./android-app.json', { cache: 'no-store' })).json();
+    if (latest.version > native.version()) { ui.appUpdate = new URL(latest.file, location.href).href; render(); }
+  } catch { /* offline: next time */ }
 }
 
 // ---------------------------------------------------------------------------
@@ -396,8 +493,8 @@ function setValue(date, col, value) {
   if (deadRuleBroken(data, col.id)) {
     setCell(data, date, col.id, before, settings);
     toast(value && deadBefore(data, col.id, date)
-      ? `${col.name} is dead here: only 🪽 revived can come next`
-      : 'After 🪦 the next entry has to be 🪽 revived');
+      ? t('deadHere', { name: col.name })
+      : t('afterDead'));
     return;
   }
   changed();
@@ -406,7 +503,7 @@ function setValue(date, col, value) {
 function promptNewPhilosophy() {
   philosophyModal({ title: 'new philosophy', cta: 'add' }, ({ text, nickname, type }) => {
     const res = addColumn(data, nickname, settings, ui.today, text, type);
-    if (res.error === 'duplicate') { toast("There's already a philosophy with that nickname"); return; }
+    if (res.error === 'duplicate') { toast(t('duplicateNickname')); return; }
     if (res.error) return;
     changed();
   });
@@ -425,12 +522,12 @@ function openCellMenu(anchor, date, col) {
     ? COMMON_STATUSES.filter((s) => s.symbol === REVIVED).map(item)
     : [...all.slice(0, own).map(item), 'sep', ...all.slice(own).map(item)];
   items.push('sep', {
-    label: note ? 'edit note...' : 'write a note...',
+    label: note ? 'edit note...' : t('writeNote'),
     // Only the note is editable here; the symbol stays as it is.
     onClick: () => textModal({ title: `${col.name} - ${prettyDate(date).toLowerCase()}`, value: note }, (v) => {
       const next = joinCell(curSymbol, v);
       // On an empty square, a note that starts with a symbol would turn into the square's symbol.
-      if (!curSymbol && splitCell(next).symbol) { toast("A note on an empty square can't start with a symbol"); return; }
+      if (!curSymbol && splitCell(next).symbol) { toast(t('noteStartsWithSymbol')); return; }
       setValue(date, col, next);
     }),
   });
@@ -470,7 +567,7 @@ function openColumnPopover(th, col) {
   // A sync swaps in a fresh copy of the data, so always act on the current philosophy
   // with this id, not on the object this heading was drawn from.
   const live = () => data.columns.find((c) => c.id === col.id);
-  const gone = () => toast('That philosophy was removed on another device');
+  const gone = () => toast(t('removedElsewhere'));
   const action = (label, fn) => h('button', { onClick: () => { closeFloating(); const c = live(); if (c) fn(c); else gone(); } }, label);
   const pop = h('div', { class: 'popover', role: 'dialog', 'aria-label': col.name },
     h('div', { class: 'popover-name' }, col.name),
@@ -482,7 +579,7 @@ function openColumnPopover(th, col) {
           const col = live(); // a sync may have run while the dialog was open
           if (!col) { gone(); return; }
           const f = columnFields(data, nickname || col.name, text, col);
-          if (f.error === 'duplicate') { toast("There's already a philosophy with that nickname"); return; }
+          if (f.error === 'duplicate') { toast(t('duplicateNickname')); return; }
           if (f.error) return;
           if (editColumn(col, { name: f.name, text: f.text, type })) changed();
         })),
@@ -494,7 +591,7 @@ function openColumnPopover(th, col) {
       !st.dead ? action('kill', () => setValue(ui.today, col, DEAD)) : action('revive', () => setValue(ui.today, col, '🪽')),
       versionsOf(col).length ? action('history', openHistory) : null,
       action('delete', (col) =>
-        confirmModal(`Delete "${col.name}"`, 'This removes the philosophy and every entry in it', 'delete', () => {
+        confirmModal(`Delete "${col.name}"`, t('deleteWarning'), 'delete', () => {
           deleteColumn(data, col.id);
           changed();
         }))));
@@ -596,9 +693,9 @@ async function githubWrite(text, sha) {
 }
 
 function githubProblem(e) {
-  if (e.status === 401) return 'GitHub rejected the token. It may have expired. Enter a new one in settings';
-  if (e.status === 403) return "The token can't write to that repository. Check its permissions in settings";
-  if (e.status === 404) return 'GitHub repository not found. Check the name and the token in settings';
+  if (e.status === 401) return t('tokenRejected');
+  if (e.status === 403) return t('tokenCantWrite');
+  if (e.status === 404) return t('repoNotFound');
   return `GitHub: ${e.message}`;
 }
 
@@ -615,13 +712,14 @@ async function sync() {
     for (let attempt = 0; ; attempt++) {
       let text;
       let sha = null;
+      let readAt = Date.now();
       if (github) ({ text, sha } = await githubRead());
       else text = await (await handle.getFile()).text();
       let remote;
       try {
         remote = parseData(text);
       } catch (e) {
-        setSync('error', `${syncName()} isn't valid JSON, so it wasn't changed. Fix it in another editor`);
+        setSync('error', t('invalidJson', { file: syncName() }));
         return;
       }
       const base = baseText ? parseData(baseText) : null;
@@ -633,6 +731,7 @@ async function sync() {
         if (github) {
           try {
             sha = await githubWrite(out, sha);
+            readAt = Date.now();
           } catch (e) {
             if ((e.status === 409 || e.status === 422) && attempt < 3) continue;
             throw e;
@@ -654,16 +753,17 @@ async function sync() {
       }
       data = merged;
       baseText = out;
-      await Promise.all([persistLocal(), db.set('base', baseText)]);
+      setBaseAt(readAt);
+      await Promise.all([db.set('base', baseText), persistLocal()]);
       setSync('synced');
       if (changedHere) render();
       return;
     }
   } catch (e) {
     if (e instanceof GitHubError) setSync('error', githubProblem(e));
-    else if (e && e.name === 'NotFoundError') setSync('error', `${syncName()} was moved or deleted. Open it again in settings`);
+    else if (e && e.name === 'NotFoundError') setSync('error', t('fileMoved', { file: syncName() }));
     else if (e && e.name === 'NotAllowedError') setSync('permission');
-    else if (github && e instanceof TypeError) setSync('offline', 'No connection to GitHub. Changes are saved here and sync when you are back online');
+    else if (github && e instanceof TypeError) setSync('offline', t('offlineMessage'));
     else setSync('error', (e && e.message) || String(e));
   } finally {
     syncing = false;
@@ -692,15 +792,15 @@ async function poll() {
 async function connectGitHub({ repo, path, token }) {
   repo = repo.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '');
   path = (path.trim() || 'ledger.json').replace(/^\/+/, '');
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Repository should look like owner/name');
-  if (!token.trim()) throw new Error('Paste a GitHub token');
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error(t('badRepoName'));
+  if (!token.trim()) throw new Error(t('needToken'));
   const g = { repo, path, token: token.trim() };
   const saved = github;
   github = g;
   try {
     const info = await githubFetch(`repos/${repo}`);
     if (info.permissions && !info.permissions.push) throw new GitHubError(403, '');
-    if (!info.private) toast('Note: that repository is public, so anyone can read your ledger');
+    if (!info.private) toast(t('publicRepo'));
   } catch (e) {
     github = saved;
     throw e instanceof GitHubError ? new Error(githubProblem(e)) : e;
@@ -709,7 +809,9 @@ async function connectGitHub({ repo, path, token }) {
   handle = null;
   baseText = null;
   githubSha = null;
+  setBaseAt(0);
   await Promise.all([db.set('github', g), db.del('handle'), db.del('base')]);
+  await persistLocal();
   render();
   await sync();
 }
@@ -737,7 +839,7 @@ async function openExistingFile() {
   try {
     const [fh] = await window.showOpenFilePicker({ types: FILE_TYPES, multiple: false });
     await useHandle(fh, { fresh: true });
-    toast(`Connected to ${fh.name}`);
+    toast(t('connectedTo', { file: fh.name }));
   } catch (e) {
     if (e.name !== 'AbortError') toast(e.message);
   }
@@ -747,7 +849,7 @@ async function createNewFile() {
   try {
     const fh = await window.showSaveFilePicker({ suggestedName: "ledger.json", types: FILE_TYPES });
     await useHandle(fh, { fresh: true });
-    toast(`Saving to ${fh.name}`);
+    toast(t('savingTo', { file: fh.name }));
   } catch (e) {
     if (e.name !== 'AbortError') toast(e.message);
   }
@@ -758,12 +860,15 @@ async function disconnect() {
   github = null;
   githubSha = null;
   baseText = null;
+  setBaseAt(0);
   await Promise.all([db.del('handle'), db.del('github'), db.del('base')]);
+  await persistLocal();
   setSync('local');
   render();
 }
 
 function exportCopy() {
+  if (native) { native.saveFile(`ledger ${ui.today}.json`, serialize(data)); return; }
   const blob = new Blob([serialize(data)], { type: 'application/json' });
   const a = h('a', { href: URL.createObjectURL(blob), download: `ledger ${ui.today}.json` });
   document.body.append(a);
@@ -793,7 +898,7 @@ function openSettings() {
     return { sel, custom, size, customRow, box };
   };
   const bodyF = fontControls('body font', FONTS, settings.font, settings.customFont, settings.fontSize);
-  const headF = fontControls('heading font', [['same', 'same as body'], ...FONTS],
+  const headF = fontControls('heading font', [['same', t('sameAsBody')], ...FONTS],
     settings.headingFont, settings.headingCustomFont, settings.headingFontSize);
   const pending = () => ({
     font: bodyF.sel.value, customFont: bodyF.custom.value.trim(), fontSize: bodyF.size.value,
@@ -833,10 +938,10 @@ function openSettings() {
       await useFontFile(rec);
       await db.set('font', rec);
       preview(); // the loaded font may change what a "font file" choice looks like
-      toast(`Loaded ${file.name}. Pick "font file" for headings or body`);
+      toast(t('fontLoaded', { file: file.name }));
     } catch (e) {
       console.warn('font file not loaded', e);
-      toast("That file isn't a font this browser can read");
+      toast(t('fontUnreadable'));
     }
     refreshFontFile();
   });
@@ -852,7 +957,7 @@ function openSettings() {
     h('div', { class: 'fonts' }, headF.box, bodyF.box),
     h('div', { class: 'font-file' },
       'font file: ', fontStatus, ' ',
-      h('button', { class: 'link', onClick: () => fontInput.click() }, 'load font file...'), ' ',
+      h('button', { class: 'link', onClick: () => fontInput.click() }, t('loadFontFile')), ' ',
       removeFont, fontInput));
 
   // Sync: a GitHub repository (any device), or a local file (PC browsers that can open files).
@@ -866,7 +971,7 @@ function openSettings() {
       try {
         await connectGitHub({ repo: ghRepo.value, path: ghPath.value, token: ghToken.value });
         m.close();
-        toast(`Syncing with ${syncName()}`);
+        toast(t('syncingToast', { file: syncName() }));
       } catch (e) {
         toast(e.message);
         ghConnect.disabled = false;
@@ -883,20 +988,35 @@ function openSettings() {
   const fileRow = h('div', { class: 'form-section' },
     h('div', { class: 'font-title' }, 'sync'),
     h('p', null, github
-      ? ['Syncing with ', h('b', null, syncName()), ' on GitHub']
+      ? tNodes('syncingWithGitHub', { file: h('b', null, syncName()) })
       : handle
-        ? ['Syncing with ', h('b', null, handle.name)]
-        : 'Not synced. Saved in this browser only'),
+        ? tNodes('syncingWithFile', { file: h('b', null, handle.name) })
+        : t('notSynced')),
     githubForm,
     h('div', { class: 'row' },
       github ? h('button', { onClick: () => { githubForm.hidden = !githubForm.hidden; } }, 'change token...') : null,
-      !github && canUseFiles ? h('button', { onClick: () => { m.close(); openExistingFile(); } }, handle ? 'switch file...' : 'use a local file...') : null,
-      !github && canUseFiles && !handle ? h('button', { onClick: () => { m.close(); createNewFile(); } }, 'create local file...') : null,
+      !github && canUseFiles ? h('button', { onClick: () => { m.close(); openExistingFile(); } }, handle ? 'switch file...' : t('useLocalFile')) : null,
+      !github && canUseFiles && !handle ? h('button', { onClick: () => { m.close(); createNewFile(); } }, t('createLocalFile')) : null,
       connected() ? h('button', { onClick: () => { m.close(); disconnect(); } }, 'disconnect') : null,
-      h('button', { onClick: exportCopy }, 'download a copy')));
+      h('button', { onClick: exportCopy }, t('downloadCopy'))));
+
+  // Android app: a notification at a set time if today isn't filled in
+  let reminderRow = null;
+  let remindOn;
+  let remindAt;
+  if (native) {
+    const current = native.reminder();
+    remindOn = h('input', { type: 'checkbox', checked: !!current });
+    remindAt = h('input', { type: 'time', value: current || '21:00' });
+    reminderRow = h('div', { class: 'form-section' },
+      h('div', { class: 'font-title' }, 'daily reminder'),
+      h('div', { class: 'reminder' }, h('label', { class: 'check' }, remindOn, t('reminderSetting')), remindAt),
+      h('small', null, t('reminderHelp')));
+  }
 
   const body = h('div', { class: 'form' },
     fontRow,
+    reminderRow,
     fileRow);
 
   // Which version this device is running (the offline cache's name, e.g. "v9").
@@ -905,7 +1025,7 @@ function openSettings() {
   if ('caches' in window) {
     caches.keys().then((keys) => {
       const v = keys.map((k) => (k.match(/-v(\d+)$/) || [])[1]).filter(Boolean).pop();
-      version.textContent = v ? `version ${v}` : 'version: not installed for offline use';
+      version.textContent = v ? `version ${v}` : t('versionNone');
     });
   }
 
@@ -929,6 +1049,11 @@ function openSettings() {
           });
           saveSettings();
           applyFont();
+          if (native) {
+            const time = remindOn.checked ? remindAt.value : '';
+            if (time !== native.reminder()) native.setReminder(time);
+            shareWithAndroid(); // the widget uses the heading font too
+          }
           render();
         },
       },
@@ -1085,7 +1210,7 @@ function philosophyLists(cols, status) {
       h('h2', null, h('span', null, title)),
       h('ul', null, items.map((c) => philosophyItem(c, status[c.id])))));
   }
-  if (!box.children.length) box.append(h('p', { class: 'empty' }, 'No philosophies yet'));
+  if (!box.children.length) box.append(h('p', { class: 'empty' }, t('noPhilosophies')));
   return box;
 }
 
@@ -1135,7 +1260,7 @@ function monthLabel(key) {
 
 function barNav() {
   return h('nav', null,
-    h('button', { class: 'link', onClick: promptNewPhilosophy }, 'add new philosophy'),
+    h('button', { class: 'link', onClick: promptNewPhilosophy }, t('addNew')),
     h('button', { class: 'link', onClick: openSettings }, 'settings'));
 }
 
@@ -1215,23 +1340,27 @@ function render() {
     }, { passive: true });
   };
 
+  if (ui.appUpdate) {
+    root.append(h('p', { class: 'notice' },
+      tNodes('appUpdate', { link: h('button', { class: 'link', onClick: () => native.openUrl(ui.appUpdate) }, t('appUpdateLink')) })));
+  }
   if (!connected() && !localStorage.getItem('habit-ledger-hide-connect')) {
     root.append(
       h('p', { class: 'notice' },
-        'Saved in this browser only. ',
-        h('button', { class: 'link', onClick: openSettings }, 'Set up sync'),
-        ' in settings, or ',
-        h('button', { class: 'link', onClick: () => { localStorage.setItem('habit-ledger-hide-connect', '1'); render(); } }, 'hide this')));
+        tNodes('connectNotice', {
+          setup: h('button', { class: 'link', onClick: openSettings }, t('connectNoticeSetup')),
+          hide: h('button', { class: 'link', onClick: () => { localStorage.setItem('habit-ledger-hide-connect', '1'); render(); } }, t('connectNoticeHide')),
+        })));
   }
   if (handle && sync$.state === 'permission') {
     root.append(
       h('p', { class: 'notice' },
-        `The browser needs your OK to keep syncing with ${handle.name}. `,
+        t('needsOk', { file: handle.name }), ' ',
         h('button', { class: 'link', onClick: async () => { if (await hasPermission(true)) sync(); } }, 'Reconnect')));
   }
 
   if (!cols.length) {
-    root.append(h('p', { class: 'empty' }, 'No philosophies yet. ', h('button', { class: 'link', onClick: promptNewPhilosophy }, 'Add one')));
+    root.append(h('p', { class: 'empty' }, t('emptyGrid'), ' ', h('button', { class: 'link', onClick: promptNewPhilosophy }, t('emptyGridAdd'))));
     finish();
     return;
   }
@@ -1342,8 +1471,12 @@ async function start() {
     }
   } catch (e) {
     console.error(e);
-    toast('Could not read saved data in this browser');
+    toast(t('readFailed'));
   }
+  nativeReady = true;
+  if (takeFromAndroid()) persistLocal();
+  else shareWithAndroid();
+  checkAppUpdate();
   // Draw with the symbols ready, but never wait more than a moment for them.
   await Promise.race([emojiReady, new Promise((r) => setTimeout(r, 1500))]);
   render();

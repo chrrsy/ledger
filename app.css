@@ -338,3 +338,7 @@ body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /
 .history li + li { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .history-when { color: var(--muted); }
 .history-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Daily reminder (Android app) */
+.reminder { display: flex; align-items: center; gap: 10px; }
+.reminder input[type="time"] { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); padding: 4px 6px; }

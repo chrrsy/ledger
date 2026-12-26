@@ -1,0 +1,6 @@
+<resources>
+  <string name="app_name">ledger</string>
+  <!-- Shown before the app has handed over its own wording -->
+  <string name="widget_setup">Open ledger once to set up this widget</string>
+  <string name="widget_none">No philosophies yet</string>
+</resources>
