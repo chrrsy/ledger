@@ -79,10 +79,10 @@ final class GridPainter {
     return s.substring(0, n).trim() + "...";
   }
 
-  /** Today's and yesterday's squares, and the page arrows. Everything else opens the app. */
+  /** Every square, and the page arrows. Everything else opens the app. */
   List<Tap> taps() {
     List<Tap> out = new ArrayList<>();
-    for (int back = 0; back < Math.min(2, rows); back++) {
+    for (int back = 0; back < rows; back++) {
       LocalDate date = today.minusDays(back);
       for (int i = 0; i < cols.size(); i++) {
         Tap t = new Tap();
@@ -90,7 +90,7 @@ final class GridPainter {
         t.date = date.toString();
         t.id = cols.get(i).id;
         String v = view.ledger.get(t.date, t.id);
-        t.label = cols.get(i).name + ", " + (back == 0 ? "today" : "yesterday") + ", " + (v.isEmpty() ? "empty" : v);
+        t.label = cols.get(i).name + ", " + (back == 0 ? "today" : back == 1 ? "yesterday" : Ledger.shortDate(date)) + ", " + (v.isEmpty() ? "empty" : v);
         out.add(t);
       }
     }
@@ -107,11 +107,10 @@ final class GridPainter {
   }
 
   Bitmap draw(boolean night) {
-    int bg = night ? 0xFF111111 : 0xFFFFFFFF, fg = night ? 0xFFEEEEEE : 0xFF111111;
-    int muted = night ? 0xFF777777 : 0xFF888888, line = night ? 0xFF333333 : 0xFFDDDDDD;
+    int fg = night ? 0xFFEEEEEE : 0xFF111111;
+    int muted = night ? 0xFFAAAAAA : 0xFF555555, line = night ? 0xFF333333 : 0xFFDDDDDD;
     Bitmap b = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
     Canvas g = new Canvas(b);
-    g.drawColor(bg);
     Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     float gridLeft = left + dateW, gridRight = gridLeft + cols.size() * cell, gridTop = namesTop - rows * cell;
     float hair = Math.max(1, Math.round(dp));
@@ -132,7 +131,7 @@ final class GridPainter {
     for (int i = 0; i < cols.size(); i++) {
       Ledger.Column c = cols.get(i);
       float x = gridLeft + i * cell;
-      p.setColor(c.type.equals("rule") ? (night ? 0xFF3A3254 : 0xFFE6DDF8) : c.type.equals("practice") ? (night ? 0xFF243A55 : 0xFFD9E7F8) : bg);
+      p.setColor(c.type.equals("rule") ? (night ? 0xFF3A3254 : 0xFFE6DDF8) : c.type.equals("practice") ? (night ? 0xFF243A55 : 0xFFD9E7F8) : 0); // theories: the widget's own background
       g.drawRect(x, namesTop, x + cell, namesTop + namesH, p);
       text.setColor(c.dead ? muted : fg);
       text.setStrikeThruText(c.dead);

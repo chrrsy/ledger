@@ -1,5 +1,5 @@
-<!-- Rounded like the phone's other widgets -->
+<!-- Rounded like the phone's other widgets, with some wallpaper showing through -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-  <solid android:color="@color/bg" />
+  <solid android:color="@color/widget_bg" />
   <corners android:radius="@android:dimen/system_app_widget_background_radius" />
 </shape>

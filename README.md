@@ -24,7 +24,7 @@ The Android app is this web app in a window of its own, plus a home screen widge
 2. Open ledger and connect GitHub in **settings** (see below). A browser on the same phone keeps separate data, so the app has to be connected itself.
 3. Press and hold an empty spot on the home screen, choose **Widgets**, then **ledger**.
 
-On the widget, tapping today's or yesterday's squares cycles their symbols, and tapping anything else opens the app. It shows as many days as fit, and arrows appear when there are more philosophies than fit. It sends your taps right away and checks for changes from other devices about every 15 minutes.
+On the widget, tapping a square cycles its symbols, and tapping anything else opens the app. It shows as many days as fit, and arrows appear when there are more philosophies than fit. It sends your taps right away and checks for changes from other devices about every 15 minutes.
 
 The ledger screen updates itself from the website. When the Android part changes, the app shows a notice with a download link.
 
